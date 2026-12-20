@@ -6,11 +6,11 @@ For people who don't want to pay for [Canopy](https://getcanopy.pro/) :)
 
 *Not affiliated with Canopy.*
 
-- **Music:** cover art, play/pause/skip and a draggable progress bar for Apple Music and Spotify, with bars colored from the cover
+- **Now Playing:** whatever Control Center shows, from Music and Spotify to videos in Safari, Chrome, Arc or Firefox: cover art, play/pause/skip and a draggable progress bar, with bars colored from the cover
 - **Timer:** presets from 1 to 60 minutes, with the countdown beside the notch
 - **Battery:** percentage, plus an alert when you connect or disconnect the charger
 
-Spotify support and Macs without a notch have not been tested on real setups yet. Reports are welcome.
+Macs without a notch have not been tested on real setups yet. Reports are welcome.
 
 ## Build and run
 
@@ -18,7 +18,11 @@ Needs macOS 14 or later and Apple's command line tools (`xcode-select --install`
 
     ./build.sh --run
 
-Hover over the notch to open it. Quit and Launch at Login are in the capsule icon in the menu bar. The first time a player is open, macOS asks whether DynamicMac may control it; music needs that permission.
+Hover over the notch to open it. Quit and Launch at Login are in the capsule icon in the menu bar. No permissions are needed.
+
+### How Now Playing works
+
+Since macOS 15.4, apps can no longer read what's playing from the private MediaRemote framework, but Apple's own `/usr/bin/perl` still can. So DynamicMac starts one `perl` process that loads a small library from the app (`Helper/NowPlaying.m`). It tells DynamicMac about each change as a line of JSON and takes play, pause, skip and seek commands back. It sleeps between changes, uses no CPU while idle and about 15 MB of memory, and quits with DynamicMac. The idea comes from [mediaremote-adapter](https://github.com/ungive/mediaremote-adapter). If a macOS update closes this gap, the island says Now Playing is unavailable.
 
 ## Code
 
@@ -29,6 +33,7 @@ Everything is in `Sources/DynamicMac`:
 - `IslandView.swift`: all the UI
 - `Cover.swift`: cover art and its colors
 - `MusicService`, `CountdownService`, `BatteryService`: data sources
+- `NowPlayingHelper.swift` and `Helper/NowPlaying.m`: the Now Playing helper
 
 ## Contributing
 

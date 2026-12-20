@@ -117,9 +117,16 @@ struct IslandView: View {
     @ViewBuilder private var musicRow: some View {
         if let track = music.track {
             HStack(spacing: 14) {
-                Button(action: music.openPlayer) { Artwork(image: music.cover?.image, size: 64, radius: 12) }
+                Button(action: music.openPlayer) {
+                    Artwork(image: music.cover?.image, size: 64, radius: 12)
+                        .overlay(alignment: .bottomTrailing) { // Which app is playing, like Control Center.
+                            if let icon = track.app.icon {
+                                Image(nsImage: icon).resizable().frame(width: 22, height: 22).offset(x: 5, y: 5)
+                            }
+                        }
+                }
                     .buttonStyle(IslandButtonStyle())
-                    .help("Open \(track.player.rawValue)")
+                    .help("Open \(track.app.name)")
                 VStack(alignment: .leading, spacing: 3) {
                     Text(track.title).font(.system(size: 14, weight: .semibold)).lineLimit(1)
                     Text(track.artist).font(.system(size: 12)).foregroundStyle(.white.opacity(0.6)).lineLimit(1)
@@ -136,15 +143,15 @@ struct IslandView: View {
             HStack(spacing: 14) {
                 Artwork(image: nil, size: 64, radius: 12)
                 VStack(alignment: .leading, spacing: 3) {
-                    Text(music.permissionDenied ? "Permission needed" : "Nothing playing")
+                    Text(music.isUnavailable ? "Now Playing unavailable" : "Nothing playing")
                         .font(.system(size: 14, weight: .semibold))
-                    Text(music.permissionDenied
-                         ? "Allow DynamicMac in System Settings › Privacy & Security › Automation"
-                         : "Play something in Music or Spotify")
+                    Text(music.isUnavailable
+                         ? "macOS is not sharing what's playing right now"
+                         : "Play music or a video in any app or browser")
                         .font(.system(size: 12)).foregroundStyle(.white.opacity(0.6))
                 }
                 Spacer()
-                if !music.permissionDenied {
+                if !music.isUnavailable {
                     Button("Open Music", action: music.openPlayer).buttonStyle(IslandButtonStyle(pill: true))
                 }
             }
@@ -350,7 +357,7 @@ struct ProgressRow: View {
                     .animation(.easeOut(duration: 0.15), value: dragged == nil)
                 }
                 .frame(height: 18) // Taller than the line, so it is easy to grab.
-                Text(clock(track.duration))
+                Text(track.duration > 0 ? clock(track.duration) : "--:--") // Live streams have no end.
             }
             .font(.system(size: 10).monospacedDigit())
             .foregroundStyle(.white.opacity(dragged == nil ? 0.6 : 1))
