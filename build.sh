@@ -1,5 +1,5 @@
 #!/bin/bash
-# Builds build/DynamicMac.app. Pass --run to (re)launch it afterwards.
+# Builds build/DynamicMac.app. Pass --run to (re)launch it afterwards, or --install to copy it to /Applications and launch it there.
 set -euo pipefail
 cd "$(dirname "$0")"
 
@@ -22,8 +22,19 @@ codesign --force --sign "${IDENTITY:--}" "$APP/Contents/Frameworks/DynamicMacNow
 codesign --force --options runtime --entitlements DynamicMac.entitlements --sign "${IDENTITY:--}" "$APP"
 echo "Built $PWD/$APP"
 
-if [[ "${1:-}" == "--run" ]]; then
+case "${1:-}" in
+--run)
     pkill -x DynamicMac || true
     sleep 0.5
     open "$APP"
-fi
+    ;;
+--install)
+    # Apps in /Applications are protected from changes by other apps.
+    pkill -x DynamicMac || true
+    sleep 0.5
+    rm -rf /Applications/DynamicMac.app
+    ditto "$APP" /Applications/DynamicMac.app
+    open /Applications/DynamicMac.app
+    echo "Installed /Applications/DynamicMac.app"
+    ;;
+esac
