@@ -33,3 +33,7 @@ Issues and pull requests are welcome. To work on the UI with sample content, qui
     DYNAMICMAC_DEMO=expanded build/DynamicMac.app/Contents/MacOS/DynamicMac   # or =compact
 
 SwiftUI's `@State` needs a plugin that the command line tools may lack, so shared state lives in the services to keep the project building without Xcode.
+
+## License
+
+[MIT](LICENSE)
