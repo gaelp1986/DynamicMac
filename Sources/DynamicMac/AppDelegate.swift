@@ -33,7 +33,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 try SMAppService.mainApp.register()
             }
         } catch {
-            NSLog("DynamicMac: launch at login failed: \(error)")
+            NSLog("DynamicMac: launch at login failed: %@", String(describing: error))
         }
     }
 }

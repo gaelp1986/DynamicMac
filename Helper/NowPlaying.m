@@ -25,10 +25,11 @@ static NSString *lastKey;    // Everything that was printed last time, to skip r
 static NSString *lastSong;   // Artwork is sent again for each song, even if it is the same picture.
 static NSUInteger lastArtworkHash;
 
-static void emit(NSDictionary *message) {
-    if (![NSJSONSerialization isValidJSONObject:message]) return;
+/// NO if the message could not be encoded, so the caller doesn't remember it as sent.
+static BOOL emit(NSDictionary *message) {
+    if (![NSJSONSerialization isValidJSONObject:message]) return NO;
     NSData *json = [NSJSONSerialization dataWithJSONObject:message options:0 error:nil];
-    if (!json) return;
+    if (!json) return NO;
     NSMutableData *line = [json mutableCopy];
     [line appendBytes:"\n" length:1];
     const char *bytes = line.bytes;
@@ -38,6 +39,7 @@ static void emit(NSDictionary *message) {
         if (n <= 0) exit(0); // DynamicMac is gone.
         bytes += n; left -= (size_t)n;
     }
+    return YES;
 }
 
 /// Cheap FNV-1a over the bytes, so a picture is sent once rather than with every update.
@@ -48,7 +50,12 @@ static NSUInteger hashData(NSData *data) {
     return (NSUInteger)(h ? h : 1);
 }
 
-static NSString *string(id value) { return [value isKindOfClass:NSString.class] ? value : @""; }
+/// Any app or web page sets these. A lone UTF-16 surrogate would make the JSON encoder give up, so re-encode lossily.
+static NSString *string(id value) {
+    if (![value isKindOfClass:NSString.class]) return @"";
+    NSData *utf8 = [value dataUsingEncoding:NSUTF8StringEncoding allowLossyConversion:YES];
+    return utf8 ? [[NSString alloc] initWithData:utf8 encoding:NSUTF8StringEncoding] ?: @"" : @"";
+}
 /// Live streams report an infinite duration, which JSON can't hold; 0 means unknown.
 static double number(id value) {
     double d = [value isKindOfClass:NSNumber.class] ? [value doubleValue] : 0;
@@ -59,7 +66,7 @@ static BOOL isInfinite(id value) { return [value isKindOfClass:NSNumber.class] &
 static void publish(NSDictionary *info, BOOL playing, NSString *app, NSString *parent, int pid) {
     NSString *title = string(info[@"kMRMediaRemoteNowPlayingInfoTitle"]);
     if (title.length == 0) {
-        if (![lastKey isEqualToString:@""]) emit(@{});
+        if (![lastKey isEqualToString:@""]) (void)emit(@{});
         lastKey = @""; lastSong = nil; lastArtworkHash = 0;
         return;
     }
@@ -97,9 +104,8 @@ static void publish(NSDictionary *info, BOOL playing, NSString *app, NSString *p
                      message[@"live"] != nil, elapsed, rate,
                      [stamp isKindOfClass:NSDate.class] ? @([stamp timeIntervalSinceReferenceDate]) : @0];
     if (!sendsArtwork && [key isEqualToString:lastKey]) return;
-    lastKey = key;
     if (sendsArtwork) message[@"artwork"] = [artwork base64EncodedStringWithOptions:0];
-    emit(message);
+    if (emit(message)) lastKey = key; else lastArtworkHash = 0;
 }
 
 static void fetch(void) {

@@ -34,7 +34,7 @@ final class DropService: ObservableObject {
         guard dragPasteboard.changeCount != pressChangeCount else { return false } // No drag yet.
         let files = dragPasteboard.canReadObject(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true])
         pressCarriesFiles = files
-        NSLog("DynamicMac: drag near the notch, files: \(files)")
+        NSLog("DynamicMac: drag near the notch, files: %@", files ? "yes" : "no")
         return files
     }
 
@@ -59,10 +59,10 @@ final class DropService: ObservableObject {
     private static func share(_ urls: [URL]) {
         guard !urls.isEmpty, let service = NSSharingService(named: .sendViaAirDrop),
               service.canPerform(withItems: urls) else {
-            NSLog("DynamicMac: AirDrop can't send \(urls.count) file(s)")
+            NSLog("DynamicMac: AirDrop can't send %d file(s)", urls.count)
             return
         }
-        NSLog("DynamicMac: AirDrop \(urls.count) file(s)")
+        NSLog("DynamicMac: AirDrop %d file(s)", urls.count)
         // No window or activation needed: the picker activates this accessory app and comes to the front itself.
         service.perform(withItems: urls)
     }

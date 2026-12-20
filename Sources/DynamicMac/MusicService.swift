@@ -1,5 +1,6 @@
 import AppKit
 import ImageIO
+import os
 
 /// The app a track plays in: Music, Spotify, a browser, anything that shows up in Control Center.
 struct SourceApp: Equatable {
@@ -98,6 +99,8 @@ final class MusicService: ObservableObject {
     private let helper = NowPlayingHelper()
     /// Separate, so decoding a large cover never holds up the island.
     private let artworkQueue = DispatchQueue(label: "dynamicmac.artwork")
+    /// Counts covers sent to the queue, so one already replaced by a newer cover is never decoded.
+    private let artworkGeneration = OSAllocatedUnfairLock(initialState: 0)
     private var songChangedAt = Date()
     private var hasCurrentCover = false
     private var staleCoverExpiry: DispatchWorkItem?
@@ -200,10 +203,12 @@ final class MusicService: ObservableObject {
     }
 
     private func loadArtwork(_ base64: String, for song: Track) {
+        let generation = artworkGeneration.withLock { $0 += 1; return $0 }
         artworkQueue.async { [weak self] in
+            guard let self, self.artworkGeneration.withLock({ $0 }) == generation else { return }
             let loaded = Data(base64Encoded: base64).flatMap(Self.thumbnail)
             DispatchQueue.main.async {
-                guard let self, let loaded else { return }
+                guard let loaded else { return }
                 self.covers.setObject(loaded, forKey: song.coverKey)
                 // The current state, since the duration may have come in while this decoded.
                 guard let current = self.track, song.isSameSong(as: current), current.mayShowCover else { return }

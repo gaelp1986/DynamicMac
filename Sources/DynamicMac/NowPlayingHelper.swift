@@ -1,4 +1,5 @@
 import AppKit
+import Security
 
 /// Runs the Now Playing helper (Helper/NowPlaying.m) inside /usr/bin/perl and talks to it over pipes.
 /// macOS only gives now-playing info to some Apple-signed processes, and perl is one of them.
@@ -10,14 +11,18 @@ final class NowPlayingHelper {
     var onAvailabilityChange: ((Bool) -> Void)?
 
     private static let script = """
-        use DynaLoader;
+        DynaLoader::boot_DynaLoader("DynaLoader");
         my $lib = DynaLoader::dl_load_file($ARGV[0], 0) or die DynaLoader::dl_error();
         my $sym = DynaLoader::dl_find_symbol($lib, "dynamicmac_stream") or die DynaLoader::dl_error();
         DynaLoader::dl_install_xsub("main::stream", $sym)->();
         """
 
-    private var process: Process?
+    /// The helper's process id, or 0 when none is running.
+    private var pid: pid_t = 0
+    private var exitWatch: DispatchSourceProcess?
     private var input: FileHandle?
+    /// Kept, because a freed Pipe closes its read end and the helper would exit on its first write.
+    private var output: Pipe?
     private var failures = 0
     private var isUnavailable = false
     private var startedAt = Date()
@@ -39,8 +44,7 @@ final class NowPlayingHelper {
 
     func stop() {
         stopped = true
-        process?.terminate()
-        process = nil
+        if pid > 0 { kill(pid, SIGTERM) }
     }
 
     func send(_ command: String) {
@@ -50,21 +54,29 @@ final class NowPlayingHelper {
     }
 
     private func launch() {
-        guard !stopped, process == nil else { return }
+        guard !stopped, pid == 0 else { return }
         guard let library, FileManager.default.fileExists(atPath: library.path) else {
             NSLog("DynamicMac: now playing helper is missing from the app bundle")
             onAvailabilityChange?(false)
             return
         }
-        let process = Process()
-        process.executableURL = URL(fileURLWithPath: "/usr/bin/perl")
-        process.arguments = ["-e", Self.script, library.path]
-        // No PERL5OPT or PERL5LIB from outside: nothing else should run in this process.
-        process.environment = ["PATH": "/usr/bin:/bin"]
+        // perl has no library validation, so it would load any file put in our bundle. Refuse a bundle that
+        // no longer matches its signature. Disclaiming (below) is what keeps a race here from mattering.
+        guard Self.bundleIsIntact() else {
+            NSLog("DynamicMac: the app bundle failed its signature check, so the now playing helper stays off")
+            onAvailabilityChange?(false)
+            return
+        }
         let output = Pipe(), commands = Pipe()
-        process.standardOutput = output
-        process.standardInput = commands
-        process.standardError = FileHandle.nullDevice
+        guard let pid = Self.spawn(library: library.path, stdin: commands.fileHandleForReading.fileDescriptor,
+                                   stdout: output.fileHandleForWriting.fileDescriptor) else {
+            NSLog("DynamicMac: could not start the now playing helper")
+            return retryLater()
+        }
+        // The child has its own copies; ours must close, or the pipes never report the end.
+        try? output.fileHandleForWriting.close()
+        try? commands.fileHandleForReading.close()
+
         // One reader per run, so a line cut off by a crash is never glued to the next run's first line.
         let reader = LineReader()
         output.fileHandleForReading.readabilityHandler = { [weak self] handle in
@@ -72,19 +84,57 @@ final class NowPlayingHelper {
             guard !chunk.isEmpty else { handle.readabilityHandler = nil; return }
             for line in reader.lines(adding: chunk) { self?.received(line) }
         }
-        process.terminationHandler = { [weak self] ended in
-            DispatchQueue.main.async { self?.ended(ended) }
-        }
-        do {
-            try process.run()
-        } catch {
-            NSLog("DynamicMac: could not start the now playing helper: \(error)")
-            output.fileHandleForReading.readabilityHandler = nil
-            return retryLater()
-        }
-        self.process = process
+        let watch = DispatchSource.makeProcessSource(identifier: pid, eventMask: .exit, queue: .main)
+        watch.setEventHandler { [weak self] in self?.ended(pid) }
+        watch.resume()
+        exitWatch = watch
+        self.pid = pid
+        self.output = output
         input = commands.fileHandleForWriting
         startedAt = Date()
+    }
+
+    private typealias Disclaim = @convention(c) (UnsafeMutablePointer<posix_spawnattr_t?>, Int32) -> Int32
+    /// Private libsystem call. Without it macOS counts perl as part of DynamicMac and lends it our
+    /// Calendar permission, so whatever perl loads could read your calendars. MediaRemote still works.
+    private static let disclaim: Disclaim? = dlsym(UnsafeMutableRawPointer(bitPattern: -2), "responsibility_spawnattrs_setdisclaim")
+        .map { unsafeBitCast($0, to: Disclaim.self) }
+
+    /// Starts perl with only stdin, stdout and an empty stderr, and no environment from outside,
+    /// so no PERL5OPT, PERL5LIB or DYLD_ variable can add code to it.
+    private static func spawn(library: String, stdin: Int32, stdout: Int32) -> pid_t? {
+        var attr: posix_spawnattr_t?
+        var actions: posix_spawn_file_actions_t?
+        guard posix_spawnattr_init(&attr) == 0 else { return nil }
+        defer { posix_spawnattr_destroy(&attr) }
+        guard posix_spawn_file_actions_init(&actions) == 0 else { return nil }
+        defer { posix_spawn_file_actions_destroy(&actions) }
+        posix_spawnattr_setflags(&attr, Int16(POSIX_SPAWN_CLOEXEC_DEFAULT))
+        guard let disclaim, disclaim(&attr, 1) == 0 else {
+            NSLog("DynamicMac: can't keep the now playing helper from sharing our permissions")
+            return nil
+        }
+        posix_spawn_file_actions_adddup2(&actions, stdin, 0)
+        posix_spawn_file_actions_adddup2(&actions, stdout, 1)
+        posix_spawn_file_actions_addopen(&actions, 2, "/dev/null", O_WRONLY, 0)
+        let args = cStrings(["perl", "-e", script, library]), env = cStrings(["PATH=/usr/bin:/bin"])
+        defer { (args + env).forEach { free($0) } }
+        var pid: pid_t = 0
+        guard posix_spawn(&pid, "/usr/bin/perl", &actions, &attr, args, env) == 0 else { return nil }
+        return pid
+    }
+
+    /// NULL-terminated, as posix_spawn wants. The caller frees them.
+    private static func cStrings(_ strings: [String]) -> [UnsafeMutablePointer<CChar>?] {
+        strings.map { strdup($0) } + [nil]
+    }
+
+    private static func bundleIsIntact() -> Bool {
+        var code: SecStaticCode?
+        guard SecStaticCodeCreateWithPath(Bundle.main.bundleURL as CFURL, [], &code) == errSecSuccess,
+              let code else { return false }
+        let flags = SecCSFlags(rawValue: kSecCSCheckNestedCode | kSecCSStrictValidate)
+        return SecStaticCodeCheckValidity(code, flags, nil) == errSecSuccess
     }
 
     /// Decodes off the main thread, since artwork lines are large.
@@ -105,12 +155,17 @@ final class NowPlayingHelper {
         }
     }
 
-    private func ended(_ ended: Process) {
-        guard ended === process else { return }
-        process = nil
+    private func ended(_ ended: pid_t) {
+        guard ended == pid else { return }
+        var status: Int32 = 0
+        waitpid(ended, &status, 0) // Reap it, so no zombie is left.
+        exitWatch?.cancel()
+        exitWatch = nil
+        pid = 0
         input = nil
+        output = nil
         guard !stopped else { return }
-        NSLog("DynamicMac: now playing helper exited (%d), restarting", ended.terminationStatus)
+        NSLog("DynamicMac: now playing helper exited (%d), restarting", status)
         // A helper that ran a good while had just hit a one-off problem.
         if Date().timeIntervalSince(startedAt) > 60 { failures = 0 }
         retryLater()

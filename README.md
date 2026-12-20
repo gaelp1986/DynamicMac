@@ -20,6 +20,8 @@ Needs macOS 14 or later and Apple's command line tools (`xcode-select --install`
 
     ./build.sh --run
 
+For everyday use, move `build/DynamicMac.app` to `/Applications`: macOS stops other apps from changing what is inside apps there.
+
 Hover over the notch to open it. Quit and Launch at Login are in the capsule icon in the menu bar. The only permission is calendar access, asked for at first launch; if you decline, the island links to the right pane in System Settings.
 
 ### How Now Playing works
