@@ -29,8 +29,10 @@ final class BatteryService: ObservableObject {
                   let maximum = d[kIOPSMaxCapacityKey] as? Int, maximum > 0 else { continue }
             let plugged = d[kIOPSPowerSourceStateKey] as? String == kIOPSACPowerValue
             let changed = percent != nil && plugged != isPluggedIn
-            percent = current * 100 / maximum
-            isPluggedIn = plugged
+            // Assigning a @Published value redraws the island even when it is the same, and this runs often.
+            let level = current * 100 / maximum
+            if level != percent { percent = level }
+            if plugged != isPluggedIn { isPluggedIn = plugged }
             if changed { onPowerSourceChange?() }
             return
         }

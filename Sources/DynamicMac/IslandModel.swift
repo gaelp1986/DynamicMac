@@ -73,7 +73,10 @@ final class IslandModel: ObservableObject {
     var isHeldOpen: Bool { Date() < heldOpenUntil || music.scrub != nil }
 
     func setExpanded(_ value: Bool) {
-        if value { music.refreshIfStale() }
+        if value {
+            music.refreshIfStale()
+            if demo == nil { calendar.recheckAccess() }
+        }
         withAnimation(value ? .spring(response: 0.38, dampingFraction: 0.74)
                             : .spring(response: 0.34, dampingFraction: 0.9)) {
             expanded = value
@@ -88,7 +91,8 @@ final class IslandModel: ObservableObject {
     }
 
     private func holdOpen(for seconds: TimeInterval) {
-        heldOpenUntil = Date().addingTimeInterval(seconds)
+        // Never shortens a longer hold, such as the endless one in demo mode.
+        heldOpenUntil = max(heldOpenUntil, Date().addingTimeInterval(seconds))
         setExpanded(true)
     }
 

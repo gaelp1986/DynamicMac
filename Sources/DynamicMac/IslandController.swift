@@ -21,6 +21,7 @@ final class IslandController {
     private var screenFrame: NSRect = .zero
     private var monitors: [Any] = []
     private var pendingHover: DispatchWorkItem?
+    private var pendingDropEnd: DispatchWorkItem?
     private var pointerPoll: Timer?
     private var subscriptions: Set<AnyCancellable> = []
 
@@ -102,14 +103,17 @@ final class IslandController {
 
     /// Files dragged to the notch open the AirDrop zone. The panel must take mouse events to receive the drop.
     private func dragMoved() {
-        guard !model.dropping else { return }
+        guard !model.dropping, model.music.scrub == nil else { return }
         let p = NSEvent.mouseLocation
-        // Same cheap exit as hovering: the pasteboard is only looked at near the notch.
-        guard p.y >= screenFrame.maxY - model.notchSize.height - 40,
-              abs(p.x - screenFrame.midX) <= IslandModel.expandedWidth / 2,
-              model.drop.isDraggingFiles else { return }
+        // Same cheap exit as hovering: the pasteboard is only looked at near the notch,
+        // or anywhere over the island once it is open, since it has no other drop target.
+        let near = model.expanded ? pointerInside
+            : p.y >= screenFrame.maxY - model.notchSize.height - 40 && abs(p.x - screenFrame.midX) <= IslandModel.expandedWidth / 2
+        guard near, model.drop.isDraggingFiles else { return }
         pendingHover?.cancel()
         pendingHover = nil
+        pendingDropEnd?.cancel()
+        pendingDropEnd = nil
         panel.ignoresMouseEvents = false
         NSHapticFeedbackManager.defaultPerformer.perform(.alignment, performanceTime: .now)
         model.setDropping(true)
@@ -119,7 +123,13 @@ final class IslandController {
     private func dragEnded() {
         // Other clicks leave it alone, which also keeps DYNAMICMAC_DEMO=drop up.
         guard model.drop.mouseUp(), model.dropping else { return }
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { [weak self] in self?.model.setDropping(false) }
+        // Cancellable, so a quick second drag isn't closed by the end of the first.
+        let work = DispatchWorkItem { [weak self] in
+            self?.pendingDropEnd = nil
+            self?.model.setDropping(false)
+        }
+        pendingDropEnd = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.3, execute: work)
     }
 
     private func pointerMoved() {
@@ -151,6 +161,7 @@ final class IslandController {
         pointerPoll = nil
         guard expanded else { return }
         let timer = Timer(timeInterval: 0.15, repeats: true) { [weak self] _ in self?.pointerMoved() }
+        timer.tolerance = 0.05 // Lets macOS group these wake-ups with others.
         RunLoop.main.add(timer, forMode: .common)
         pointerPoll = timer
     }

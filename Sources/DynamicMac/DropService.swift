@@ -23,7 +23,8 @@ final class DropService: ObservableObject {
     /// Returns whether the press that just ended was a file drag.
     func mouseUp() -> Bool {
         defer { pressCarriesFiles = nil }
-        isTargeted = false // The zone may vanish before SwiftUI reports the drag leaving it.
+        // The zone may vanish before SwiftUI reports the drag leaving it. Every click lands here, so publish only a change.
+        if isTargeted { isTargeted = false }
         return pressCarriesFiles == true
     }
 
