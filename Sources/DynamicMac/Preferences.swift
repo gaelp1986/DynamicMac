@@ -1,0 +1,56 @@
+import Combine
+import Foundation
+
+/// Every user setting, saved in UserDefaults. Features read their own switch; the settings window edits them all.
+/// Anything that sends data off the Mac (lyrics, weather) is off until the user turns it on.
+final class Preferences: ObservableObject {
+    static let shared = Preferences()
+
+    // What the island shows.
+    @Published var showMusic: Bool { didSet { save(showMusic, "showMusic") } }
+    @Published var showCalendar: Bool { didSet { save(showCalendar, "showCalendar") } }
+    @Published var showTimer: Bool { didSet { save(showTimer, "showTimer") } }
+    @Published var showBattery: Bool { didSet { save(showBattery, "showBattery") } }
+    @Published var showClaude: Bool { didSet { save(showClaude, "showClaude") } }
+    @Published var airDrop: Bool { didSet { save(airDrop, "airDrop") } }
+    @Published var airPods: Bool { didSet { save(airPods, "airPods") } }
+    @Published var focus: Bool { didSet { save(focus, "focus") } }
+
+    // Off by default: these ask a web service, sending the song or a rough location.
+    @Published var lyrics: Bool { didSet { save(lyrics, "lyrics") } }
+    @Published var weather: Bool { didSet { save(weather, "weather") } }
+    /// "C" or "F".
+    @Published var temperatureUnit: String { didSet { save(temperatureUnit, "temperatureUnit") } }
+
+    // Feel.
+    @Published var haptics: Bool { didSet { save(haptics, "haptics") } }
+    @Published var swipeToSkip: Bool { didSet { save(swipeToSkip, "swipeToSkip") } }
+
+    // Where the island sits.
+    /// "notch" (the built-in display with a notch, else the main one), "main" (the display with the menu bar).
+    @Published var display: String { didSet { save(display, "display") } }
+
+    private let defaults: UserDefaults
+
+    init(defaults: UserDefaults = .standard) {
+        self.defaults = defaults
+        func bool(_ key: String, _ fallback: Bool) -> Bool { defaults.object(forKey: key) as? Bool ?? fallback }
+        func string(_ key: String, _ fallback: String) -> String { defaults.string(forKey: key) ?? fallback }
+        showMusic = bool("showMusic", true)
+        showCalendar = bool("showCalendar", true)
+        showTimer = bool("showTimer", true)
+        showBattery = bool("showBattery", true)
+        showClaude = bool("showClaude", true)
+        airDrop = bool("airDrop", true)
+        airPods = bool("airPods", true)
+        focus = bool("focus", true)
+        lyrics = bool("lyrics", false)
+        weather = bool("weather", false)
+        temperatureUnit = string("temperatureUnit", Locale.current.measurementSystem == .us ? "F" : "C")
+        haptics = bool("haptics", true)
+        swipeToSkip = bool("swipeToSkip", true)
+        display = string("display", "notch")
+    }
+
+    private func save(_ value: Any, _ key: String) { defaults.set(value, forKey: key) }
+}
