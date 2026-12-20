@@ -31,6 +31,7 @@ struct IslandView: View {
     @ObservedObject var countdown: CountdownService
     @ObservedObject var battery: BatteryService
     @ObservedObject var calendar: CalendarService
+    @ObservedObject var claude: ClaudeService
 
     var body: some View {
         let size = model.size
@@ -83,6 +84,8 @@ struct IslandView: View {
                 CountdownText(countdown: countdown).foregroundStyle(.orange)
             case .calendar:
                 CalendarCompact(calendar: calendar)
+            case .claude:
+                ClaudeCompact(claude: claude)
             case .music:
                 Artwork(image: music.cover?.image, size: 20, radius: 5)
                 Spacer()
@@ -111,6 +114,10 @@ struct IslandView: View {
 
             musicRow.frame(height: 76)
             Divider().overlay(.white.opacity(0.12)).padding(.vertical, 6)
+            if claude.shown != nil {
+                ClaudeRow(claude: claude).frame(height: 32)
+                Divider().overlay(.white.opacity(0.12)).padding(.vertical, 6)
+            }
             CalendarRow(calendar: calendar).frame(height: 32)
             Divider().overlay(.white.opacity(0.12)).padding(.vertical, 6)
             timerRow.frame(height: 30)

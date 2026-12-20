@@ -39,7 +39,7 @@ final class IslandController {
 
         let host = FirstMouseHostingView(rootView: IslandView(model: model, music: model.music,
                                                               countdown: model.countdown, battery: model.battery,
-                                                              calendar: model.calendar))
+                                                              calendar: model.calendar, claude: model.claude))
         host.sizingOptions = []
         host.safeAreaRegions = []
         panel.contentView = host
@@ -71,7 +71,8 @@ final class IslandController {
         } else {
             model.notchSize = CGSize(width: 170, height: max(24, screen.frame.maxY - screen.visibleFrame.maxY))
         }
-        let size = CGSize(width: IslandModel.expandedWidth + 80, height: 240)
+        // Room for the tallest open island (with the Claude Code row) plus its shadow.
+        let size = CGSize(width: IslandModel.expandedWidth + 80, height: 300)
         panel.setFrame(NSRect(x: screenFrame.midX - size.width / 2, y: screenFrame.maxY - size.height,
                               width: size.width, height: size.height), display: true)
     }

@@ -9,6 +9,8 @@ rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Frameworks"
 cp .build/release/DynamicMac "$APP/Contents/MacOS/"
 cp Info.plist "$APP/Contents/"
+mkdir -p "$APP/Contents/Resources"
+cp Helper/claude-hook.sh "$APP/Contents/Resources/"
 # The Now Playing helper runs inside Apple's perl, so it is a plain library rather than part of the Swift target.
 # arm64 and x86_64 cover both slices /usr/bin/perl can run as.
 clang -dynamiclib -fobjc-arc -O2 -Wall -Wextra -arch arm64 -arch x86_64 -mmacosx-version-min=14.0 \

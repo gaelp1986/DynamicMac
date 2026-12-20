@@ -11,6 +11,7 @@ For people who don't want to pay for [Canopy](https://getcanopy.pro/) :)
 - **Battery:** percentage, plus an alert when you connect or disconnect the charger
 - **Calendar:** your next event with its time and a Join button for Zoom, Meet, Teams and FaceTime links, plus "in 5m" beside the notch shortly before it starts
 - **AirDrop:** drag files onto the notch and drop them to open the AirDrop picker
+- **Claude Code:** while Claude Code works, the elapsed time beside the notch, plus the project, the tool it is running and a live token count in the open island. A hand shows when it needs your OK, and a check when it is done
 
 Macs without a notch have not been tested on real setups yet. Reports are welcome.
 
@@ -28,6 +29,10 @@ Hover over the notch to open it. Quit and Launch at Login are in the capsule ico
 
 Since macOS 15.4, apps can no longer read what's playing from the private MediaRemote framework, but Apple's own `/usr/bin/perl` still can. So DynamicMac starts one `perl` process that loads a small library from the app (`Helper/NowPlaying.m`). It tells DynamicMac about each change as a line of JSON and takes play, pause, skip and seek commands back. It sleeps between changes, uses no CPU while idle and about 15 MB of memory, and quits with DynamicMac. The idea comes from [mediaremote-adapter](https://github.com/ungive/mediaremote-adapter). If a macOS update closes this gap, the island says Now Playing is unavailable.
 
+### How Claude Code activity works
+
+Turn it on with **Show Claude Code Activity** in the menu bar icon. That adds a hook to `~/.claude/settings.json` (a backup is saved next to it as `settings.json.dynamicmac-backup`), and turning it off takes the hook out again. On each Claude Code event the hook writes a few lines to `~/Library/Application Support/DynamicMac/claude/` and pings DynamicMac. It takes about 10 ms. While a session works, DynamicMac watches its transcript to count tokens, and it does nothing at all between events. Nothing leaves your Mac.
+
 ## Code
 
 Everything is in `Sources/DynamicMac`:
@@ -40,6 +45,7 @@ Everything is in `Sources/DynamicMac`:
 - `CalendarViews.swift`: the calendar row and its closed "in 5m" state
 - `MusicService`, `CountdownService`, `BatteryService`, `CalendarService`: data sources. None of them poll: they wait for system notifications, and the calendar sets one timer for the next start or end
 - `DropService.swift`: spots file drags near the notch and hands dropped files to AirDrop
+- `ClaudeService.swift`, `ClaudeViews.swift` and `Helper/claude-hook.sh`: the Claude Code activity
 - `NowPlayingHelper.swift` and `Helper/NowPlaying.m`: the Now Playing helper
 
 ## Contributing

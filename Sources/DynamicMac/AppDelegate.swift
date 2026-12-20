@@ -5,6 +5,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var island: IslandController?
     private var statusItem: NSStatusItem?
     private let loginItem = NSMenuItem(title: "Launch at Login", action: #selector(toggleLogin), keyEquivalent: "")
+    private let claudeItem = NSMenuItem(title: "Show Claude Code Activity", action: #selector(toggleClaude), keyEquivalent: "")
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         island = IslandController()
@@ -15,6 +16,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         menu.delegate = self
         loginItem.target = self
         menu.addItem(loginItem)
+        claudeItem.target = self
+        claudeItem.toolTip = "Adds a small hook to Claude Code's settings so the notch shows what it is doing"
+        menu.addItem(claudeItem)
         menu.addItem(.separator())
         menu.addItem(NSMenuItem(title: "Quit DynamicMac", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q"))
         item.menu = menu
@@ -23,6 +27,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     func menuWillOpen(_ menu: NSMenu) {
         loginItem.state = SMAppService.mainApp.status == .enabled ? .on : .off
+        claudeItem.state = ClaudeHooks.isInstalled ? .on : .off
+    }
+
+    @objc private func toggleClaude() {
+        do {
+            if ClaudeHooks.isInstalled { try ClaudeHooks.uninstall() } else { try ClaudeHooks.install() }
+        } catch {
+            let alert = NSAlert()
+            alert.messageText = "Couldn't change Claude Code's settings"
+            alert.informativeText = (error as? ClaudeHooks.Failure)?.message ?? error.localizedDescription
+            NSApp.activate()
+            alert.runModal()
+        }
     }
 
     @objc private func toggleLogin() {
