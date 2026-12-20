@@ -54,6 +54,7 @@ static double number(id value) {
     double d = [value isKindOfClass:NSNumber.class] ? [value doubleValue] : 0;
     return isfinite(d) ? d : 0;
 }
+static BOOL isInfinite(id value) { return [value isKindOfClass:NSNumber.class] && isinf([value doubleValue]); }
 
 static void publish(NSDictionary *info, BOOL playing, NSString *app, NSString *parent, int pid) {
     NSString *title = string(info[@"kMRMediaRemoteNowPlayingInfoTitle"]);
@@ -78,6 +79,10 @@ static void publish(NSDictionary *info, BOOL playing, NSString *app, NSString *p
         @"title": title, @"artist": artist, @"album": album,
         @"duration": @(duration), @"position": @(position), @"playing": @(playing),
     } mutableCopy];
+    // A web page (WebKit plays it in a helper process): DynamicMac treats its covers with care, since
+    // sites like YouTube report each ad as an ordinary item with the ad's own thumbnail.
+    if ([app hasPrefix:@"com.apple.WebKit"]) message[@"web"] = @YES;
+    if (isInfinite(info[@"kMRMediaRemoteNowPlayingInfoDuration"])) message[@"live"] = @YES;
 
     NSString *song = [@[message[@"app"], title, artist, album] componentsJoinedByString:@"\x1f"];
     if (![song isEqualToString:lastSong]) { lastSong = song; lastArtworkHash = 0; }
@@ -88,7 +93,8 @@ static void publish(NSDictionary *info, BOOL playing, NSString *app, NSString *p
         if (h != lastArtworkHash) { lastArtworkHash = h; sendsArtwork = YES; }
     }
 
-    NSString *key = [NSString stringWithFormat:@"%@\x1f%d\x1f%g\x1f%g\x1f%g\x1f%@", song, playing, duration, elapsed, rate,
+    NSString *key = [NSString stringWithFormat:@"%@\x1f%d\x1f%g\x1f%d\x1f%g\x1f%g\x1f%@", song, playing, duration,
+                     message[@"live"] != nil, elapsed, rate,
                      [stamp isKindOfClass:NSDate.class] ? @([stamp timeIntervalSinceReferenceDate]) : @0];
     if (!sendsArtwork && [key isEqualToString:lastKey]) return;
     lastKey = key;

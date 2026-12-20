@@ -35,6 +35,10 @@ struct Track: Equatable {
     var position: TimeInterval
     var isPlaying: Bool
     var fetchedAt: Date
+    /// Playing in a web page rather than an app.
+    var isWeb = false
+    /// A live stream, which has no duration.
+    var isLive = false
 
     func position(at date: Date) -> TimeInterval {
         let p = isPlaying ? position + date.timeIntervalSince(fetchedAt) : position
@@ -46,6 +50,35 @@ struct Track: Equatable {
     func isSameSong(as other: Track?) -> Bool {
         guard let other else { return false }
         return app == other.app && title == other.title && artist == other.artist && album == other.album
+    }
+
+    /// Browsers whose videos show up in Now Playing. Safari is also caught by `isWeb`, since WebKit plays
+    /// pages in a helper process; Chromium and Firefox report themselves.
+    private static let browsers: Set<String> = [
+        "com.apple.Safari", "com.apple.SafariTechnologyPreview", "company.thebrowser.Browser",
+        "company.thebrowser.dia", "org.mozilla.firefox", "org.mozilla.firefoxdeveloperedition",
+        "org.mozilla.nightly", "app.zen-browser.zen", "com.microsoft.edgemac", "com.brave.Browser",
+        "com.operasoftware.Opera", "com.vivaldi.Vivaldi", "com.kagi.kagimacOS", "org.chromium.Chromium",
+    ]
+
+    private var isFromWeb: Bool {
+        isWeb || Self.browsers.contains(app.bundleID) || app.bundleID.hasPrefix("com.google.Chrome")
+    }
+
+    /// YouTube reports each ad as an ordinary item: the ad's own title, its advertiser as the artist and the
+    /// ad's thumbnail as the cover, with nothing marking it as an ad. Ads are short and songs rarely are,
+    /// so a short video in a browser is taken for an ad. Apps such as Music and Spotify are never affected.
+    var looksLikeAd: Bool {
+        guard isFromWeb else { return false }
+        if artist.hasPrefix("YouTube Ads") { return true }
+        return duration > 0 && duration <= 65
+    }
+
+    /// Whether the cover the player sends can be shown. A web page sends the cover a moment before the
+    /// duration, so its cover waits until the duration says it is not an ad.
+    var mayShowCover: Bool {
+        guard isFromWeb else { return true }
+        return !looksLikeAd && (duration > 0 || isLive)
     }
 }
 
@@ -126,7 +159,9 @@ final class MusicService: ObservableObject {
                         album: message["album"] as? String ?? "",
                         duration: (message["duration"] as? NSNumber)?.doubleValue ?? 0,
                         position: (message["position"] as? NSNumber)?.doubleValue ?? 0,
-                        isPlaying: (message["playing"] as? NSNumber)?.boolValue ?? false, fetchedAt: Date())
+                        isPlaying: (message["playing"] as? NSNumber)?.boolValue ?? false, fetchedAt: Date(),
+                        isWeb: (message["web"] as? NSNumber)?.boolValue ?? false,
+                        isLive: (message["live"] as? NSNumber)?.boolValue ?? false)
         apply(new)
         // The helper sends a cover once per song, so decode it whenever one comes.
         if let artwork = message["artwork"] as? String { loadArtwork(artwork, for: new) }
@@ -134,15 +169,25 @@ final class MusicService: ObservableObject {
 
     private func apply(_ new: Track?) {
         let sameSong = new?.isSameSong(as: track) ?? false
+        let wasAd = track?.looksLikeAd ?? false
         if new != track { track = new }
-        guard !sameSong else { return }
-        if let new { NSLog("DynamicMac: now playing in %@ (%@): %@", new.app.name, new.isPlaying ? "playing" : "paused", new.title) }
+        guard !sameSong else {
+            // A web page's duration comes after its cover: show the cover once it is known not to be an ad.
+            if let new, new.looksLikeAd, !wasAd { NSLog("DynamicMac: hiding the cover of what looks like an ad") }
+            if let new, !hasCurrentCover || new.looksLikeAd { showCachedCover(for: new) }
+            return
+        }
+        if let new {
+            NSLog("DynamicMac: now playing in %@ (%@)%@", new.app.name, new.isPlaying ? "playing" : "paused",
+                  new.looksLikeAd ? ", looks like an ad" : "")
+        }
         songChangedAt = Date()
         scrub = nil // That drag was meant for the previous song.
         staleCoverExpiry?.cancel()
-        let cached = new.flatMap { covers.object(forKey: $0.coverKey) }
+        let cached = new.flatMap { $0.mayShowCover ? covers.object(forKey: $0.coverKey) : nil }
         hasCurrentCover = cached != nil
-        if new == nil || cached != nil {
+        if new == nil || cached != nil || new?.looksLikeAd == true {
+            // No ad cover, and not the previous song's cover either: that song is not what is playing.
             cover = cached
         } else {
             // Keep the old cover briefly so there is no gap, but not long enough to mislead.
@@ -158,7 +203,8 @@ final class MusicService: ObservableObject {
             DispatchQueue.main.async {
                 guard let self, let loaded else { return }
                 self.covers.setObject(loaded, forKey: song.coverKey)
-                guard song.isSameSong(as: self.track) else { return }
+                // The current state, since the duration may have come in while this decoded.
+                guard let current = self.track, song.isSameSong(as: current), current.mayShowCover else { return }
                 self.staleCoverExpiry?.cancel()
                 if !self.hasCurrentCover {
                     NSLog("DynamicMac: cover ready after %.2f s", Date().timeIntervalSince(self.songChangedAt))
@@ -167,6 +213,22 @@ final class MusicService: ObservableObject {
                 self.cover = loaded
             }
         }
+    }
+
+    /// Shows the current song's cover once it may be shown, and takes it away if it turns out to be an ad's.
+    private func showCachedCover(for song: Track) {
+        guard song.mayShowCover else {
+            if song.looksLikeAd, cover != nil || hasCurrentCover {
+                staleCoverExpiry?.cancel()
+                hasCurrentCover = false
+                cover = nil
+            }
+            return
+        }
+        guard let cached = covers.object(forKey: song.coverKey) else { return }
+        staleCoverExpiry?.cancel()
+        hasCurrentCover = true
+        cover = cached
     }
 
     func showDemo() {
