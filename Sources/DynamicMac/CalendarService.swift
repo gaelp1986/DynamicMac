@@ -40,8 +40,10 @@ final class CalendarService: ObservableObject {
 
     func start() {
         let center = NotificationCenter.default
-        center.addObserver(forName: .EKEventStoreChanged, object: store, queue: .main) { [weak self] _ in self?.fetchSoon() }
-        center.addObserver(forName: .NSCalendarDayChanged, object: nil, queue: .main) { [weak self] _ in self?.fetchSoon() }
+        // A new time zone or clock also moves "today" and every boundary.
+        for name: Notification.Name in [.EKEventStoreChanged, .NSCalendarDayChanged, .NSSystemTimeZoneDidChange, .NSSystemClockDidChange] {
+            center.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in self?.fetchSoon() }
+        }
         // Timers stand still during sleep, and events may have changed on other devices meanwhile.
         NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.didWakeNotification,
                                                           object: nil, queue: .main) { [weak self] _ in self?.fetchSoon() }
@@ -68,6 +70,17 @@ final class CalendarService: ObservableObject {
                 if granted { self.fetch() }
             }
         }
+    }
+
+    /// Turning access on in System Settings while the app runs posts nothing reliable,
+    /// so look again whenever it could matter. One cheap check, and only while access is off.
+    func recheckAccess() {
+        guard access == .denied, EKEventStore.authorizationStatus(for: .event) == .fullAccess else { return }
+        NSLog("DynamicMac: calendar access turned on")
+        access = .granted
+        let store = self.store
+        queue.async { store.reset() } // A store made before access was granted can keep answering with nothing.
+        fetch()
     }
 
     /// The event for the expanded row: the next one to start, else the one under way, else an all-day one.
@@ -113,6 +126,7 @@ final class CalendarService: ObservableObject {
 
     /// Saving one event can post several change notifications; fetch once.
     private func fetchSoon() {
+        if access == .denied { return recheckAccess() }
         guard access == .granted, !fetchScheduled else { return }
         fetchScheduled = true
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [weak self] in
