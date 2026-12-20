@@ -2,6 +2,10 @@
 
 A Dynamic Island for the Mac notch, written in Swift. On Macs without a notch it sits at the top of the screen instead.
 
+For people who don't want to pay for [Canopy](https://getcanopy.pro/) :)
+
+*Not affiliated with Canopy.*
+
 - **Music:** cover art, play/pause/skip and a draggable progress bar for Apple Music and Spotify, with bars colored from the cover
 - **Timer:** presets from 1 to 60 minutes, with the countdown beside the notch
 - **Battery:** percentage, plus an alert when you connect or disconnect the charger
