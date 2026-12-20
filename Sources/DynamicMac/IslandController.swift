@@ -37,7 +37,8 @@ final class IslandController {
         panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary, .ignoresCycle]
 
         let host = FirstMouseHostingView(rootView: IslandView(model: model, music: model.music,
-                                                              countdown: model.countdown, battery: model.battery))
+                                                              countdown: model.countdown, battery: model.battery,
+                                                              calendar: model.calendar))
         host.sizingOptions = []
         host.safeAreaRegions = []
         panel.contentView = host

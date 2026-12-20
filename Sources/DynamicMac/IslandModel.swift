@@ -13,6 +13,7 @@ final class IslandModel: ObservableObject {
     let music = MusicService()
     let countdown = CountdownService()
     let battery = BatteryService()
+    let calendar = CalendarService()
 
     private var powerChangeHide: DispatchWorkItem?
     private var heldOpenUntil = Date.distantPast
@@ -27,34 +28,40 @@ final class IslandModel: ObservableObject {
             self?.holdOpen(for: 6)
         }
         battery.onPowerSourceChange = { [weak self] in self?.flashPowerChange() }
+        calendar.onEventStart = { [weak self] in self?.holdOpen(for: 6) }
         // `size` depends on these, so views observing the model must refresh with them.
-        Publishers.Merge(music.objectWillChange, countdown.objectWillChange)
+        Publishers.Merge3(music.objectWillChange, countdown.objectWillChange, calendar.objectWillChange)
             .sink { [weak self] in self?.objectWillChange.send() }
             .store(in: &subscriptions)
 
         if let demo {
             music.showDemo()
+            calendar.showDemo()
             if demo == "expanded" { holdOpen(for: .infinity) }
         } else {
             music.start()
+            calendar.start()
         }
     }
 
-    enum Compact { case none, power, countdown, music }
+    /// Calendar sits below the timer, which the user just set on purpose, and above music,
+    /// which can play all day while a meeting alert matters for only a few minutes.
+    enum Compact { case none, power, countdown, calendar, music }
 
     var compact: Compact {
         if showsPowerChange { return .power }
         if countdown.isActive { return .countdown }
+        if calendar.imminent != nil { return .calendar }
         if music.track?.isPlaying == true { return .music }
         return .none
     }
 
     var size: CGSize {
-        if expanded { return CGSize(width: Self.expandedWidth, height: notchSize.height + 138) }
+        if expanded { return CGSize(width: Self.expandedWidth, height: notchSize.height + 183) }
         let wing: CGFloat = switch compact {
         case .none: 0
         case .music: 40
-        case .power, .countdown: 58
+        case .power, .countdown, .calendar: 58
         }
         return CGSize(width: notchSize.width + wing * 2, height: notchSize.height)
     }

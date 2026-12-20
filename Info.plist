@@ -12,5 +12,9 @@
     <key>LSUIElement</key><true/>
     <key>NSAppleEventsUsageDescription</key>
     <string>DynamicMac shows and controls what's playing in Music and Spotify.</string>
+    <key>NSCalendarsFullAccessUsageDescription</key>
+    <string>DynamicMac shows your next event in the notch.</string>
+    <key>NSCalendarsUsageDescription</key>
+    <string>DynamicMac shows your next event in the notch.</string>
 </dict>
 </plist>

@@ -30,6 +30,7 @@ struct IslandView: View {
     @ObservedObject var music: MusicService
     @ObservedObject var countdown: CountdownService
     @ObservedObject var battery: BatteryService
+    @ObservedObject var calendar: CalendarService
 
     var body: some View {
         let size = model.size
@@ -80,6 +81,8 @@ struct IslandView: View {
                 Image(systemName: countdown.isPaused ? "pause.fill" : "timer").foregroundStyle(.orange)
                 Spacer()
                 CountdownText(countdown: countdown).foregroundStyle(.orange)
+            case .calendar:
+                CalendarCompact(calendar: calendar)
             case .music:
                 Artwork(image: music.cover?.image, size: 20, radius: 5)
                 Spacer()
@@ -107,6 +110,8 @@ struct IslandView: View {
             .frame(height: model.notchSize.height)
 
             musicRow.frame(height: 76)
+            Divider().overlay(.white.opacity(0.12)).padding(.vertical, 6)
+            CalendarRow(calendar: calendar).frame(height: 32)
             Divider().overlay(.white.opacity(0.12)).padding(.vertical, 6)
             timerRow.frame(height: 30)
             Spacer(minLength: 0)

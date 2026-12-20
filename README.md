@@ -9,6 +9,7 @@ For people who don't want to pay for [Canopy](https://getcanopy.pro/) :)
 - **Music:** cover art, play/pause/skip and a draggable progress bar for Apple Music and Spotify, with bars colored from the cover
 - **Timer:** presets from 1 to 60 minutes, with the countdown beside the notch
 - **Battery:** percentage, plus an alert when you connect or disconnect the charger
+- **Calendar:** your next event with its time and a Join button for Zoom, Meet, Teams and FaceTime links, plus "in 5m" beside the notch shortly before it starts
 
 Spotify support and Macs without a notch have not been tested on real setups yet. Reports are welcome.
 
@@ -18,7 +19,7 @@ Needs macOS 14 or later and Apple's command line tools (`xcode-select --install`
 
     ./build.sh --run
 
-Hover over the notch to open it. Quit and Launch at Login are in the capsule icon in the menu bar. The first time a player is open, macOS asks whether DynamicMac may control it; music needs that permission.
+Hover over the notch to open it. Quit and Launch at Login are in the capsule icon in the menu bar. The first time a player is open, macOS asks whether DynamicMac may control it; music needs that permission. Calendar access is asked for at first launch; if you decline, the island links to the right pane in System Settings.
 
 ## Code
 
@@ -28,7 +29,8 @@ Everything is in `Sources/DynamicMac`:
 - `IslandModel.swift`: what is showing, sizes and animations
 - `IslandView.swift`: all the UI
 - `Cover.swift`: cover art and its colors
-- `MusicService`, `CountdownService`, `BatteryService`: data sources
+- `CalendarViews.swift`: the calendar row and its closed "in 5m" state
+- `MusicService`, `CountdownService`, `BatteryService`, `CalendarService`: data sources. None of them poll: they wait for system notifications, and the calendar sets one timer for the next start or end
 
 ## Contributing
 
