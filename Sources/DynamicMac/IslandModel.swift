@@ -1,0 +1,86 @@
+import AppKit
+import Combine
+import SwiftUI
+
+final class IslandModel: ObservableObject {
+    static let expandedWidth: CGFloat = 440
+
+    @Published private(set) var expanded = false
+    @Published var notchSize = CGSize(width: 185, height: 32)
+    /// Briefly true after the charger is connected or removed.
+    @Published private(set) var showsPowerChange = false
+
+    let music = MusicService()
+    let countdown = CountdownService()
+    let battery = BatteryService()
+
+    private var powerChangeHide: DispatchWorkItem?
+    private var heldOpenUntil = Date.distantPast
+    private var subscriptions: Set<AnyCancellable> = []
+
+    /// DYNAMICMAC_DEMO=expanded|compact shows sample content, for working on the UI.
+    private let demo = ProcessInfo.processInfo.environment["DYNAMICMAC_DEMO"]
+
+    init() {
+        countdown.onFinish = { [weak self] in
+            NSSound(named: "Glass")?.play()
+            self?.holdOpen(for: 6)
+        }
+        battery.onPowerSourceChange = { [weak self] in self?.flashPowerChange() }
+        // `size` depends on these, so views observing the model must refresh with them.
+        Publishers.Merge(music.objectWillChange, countdown.objectWillChange)
+            .sink { [weak self] in self?.objectWillChange.send() }
+            .store(in: &subscriptions)
+
+        if let demo {
+            music.showDemo()
+            if demo == "expanded" { holdOpen(for: .infinity) }
+        } else {
+            music.start()
+        }
+    }
+
+    enum Compact { case none, power, countdown, music }
+
+    var compact: Compact {
+        if showsPowerChange { return .power }
+        if countdown.isActive { return .countdown }
+        if music.track?.isPlaying == true { return .music }
+        return .none
+    }
+
+    var size: CGSize {
+        if expanded { return CGSize(width: Self.expandedWidth, height: notchSize.height + 138) }
+        let wing: CGFloat = switch compact {
+        case .none: 0
+        case .music: 40
+        case .power, .countdown: 58
+        }
+        return CGSize(width: notchSize.width + wing * 2, height: notchSize.height)
+    }
+
+    var isHeldOpen: Bool { Date() < heldOpenUntil || music.scrub != nil }
+
+    func setExpanded(_ value: Bool) {
+        if value { music.refreshIfStale() }
+        withAnimation(value ? .spring(response: 0.38, dampingFraction: 0.74)
+                            : .spring(response: 0.34, dampingFraction: 0.9)) {
+            expanded = value
+        }
+    }
+
+    private func holdOpen(for seconds: TimeInterval) {
+        heldOpenUntil = Date().addingTimeInterval(seconds)
+        setExpanded(true)
+    }
+
+    private func flashPowerChange() {
+        withAnimation(.spring(response: 0.4, dampingFraction: 0.75)) { showsPowerChange = true }
+        powerChangeHide?.cancel()
+        let work = DispatchWorkItem { [weak self] in
+            withAnimation(.spring(response: 0.4, dampingFraction: 0.9)) { self?.showsPowerChange = false }
+        }
+        powerChangeHide = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + 3, execute: work)
+    }
+}

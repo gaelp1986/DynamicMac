@@ -1,0 +1,124 @@
+import AppKit
+import Combine
+import SwiftUI
+
+final class IslandPanel: NSPanel {
+    override var canBecomeKey: Bool { false }
+    override var canBecomeMain: Bool { false }
+    // AppKit normally pushes windows below the menu bar; the island must overlap it.
+    override func constrainFrameRect(_ frameRect: NSRect, to screen: NSScreen?) -> NSRect { frameRect }
+}
+
+/// Lets buttons react to the first click even though the panel is never key.
+final class FirstMouseHostingView<Content: View>: NSHostingView<Content> {
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+}
+
+/// Owns the window: where it sits, when it expands, and when it takes clicks.
+final class IslandController {
+    private let model = IslandModel()
+    private let panel: IslandPanel
+    private var screenFrame: NSRect = .zero
+    private var monitors: [Any] = []
+    private var pendingHover: DispatchWorkItem?
+    private var pointerPoll: Timer?
+    private var subscriptions: Set<AnyCancellable> = []
+
+    init() {
+        panel = IslandPanel(contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel],
+                            backing: .buffered, defer: false)
+        panel.isOpaque = false
+        panel.backgroundColor = .clear
+        panel.hasShadow = false
+        panel.hidesOnDeactivate = false
+        panel.ignoresMouseEvents = true
+        panel.acceptsMouseMovedEvents = true
+        panel.level = NSWindow.Level(rawValue: NSWindow.Level.mainMenu.rawValue + 3)
+        panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary, .ignoresCycle]
+
+        let host = FirstMouseHostingView(rootView: IslandView(model: model, music: model.music,
+                                                              countdown: model.countdown, battery: model.battery))
+        host.sizingOptions = []
+        host.safeAreaRegions = []
+        panel.contentView = host
+
+        reposition()
+        panel.orderFrontRegardless()
+
+        NotificationCenter.default.addObserver(forName: NSApplication.didChangeScreenParametersNotification,
+                                               object: nil, queue: .main) { [weak self] _ in self?.reposition() }
+
+        // Mouse monitors need no permission, unlike keyboard ones.
+        let mask: NSEvent.EventTypeMask = [.mouseMoved, .leftMouseDragged]
+        if let m = NSEvent.addGlobalMonitorForEvents(matching: mask, handler: { [weak self] _ in self?.pointerMoved() }) {
+            monitors.append(m)
+        }
+        if let m = NSEvent.addLocalMonitorForEvents(matching: mask, handler: { [weak self] e in self?.pointerMoved(); return e }) {
+            monitors.append(m)
+        }
+
+        model.$expanded.removeDuplicates().sink { [weak self] in self?.expansionChanged($0) }.store(in: &subscriptions)
+    }
+
+    private func reposition() {
+        guard let screen = NSScreen.screens.first(where: { $0.safeAreaInsets.top > 0 })
+                ?? NSScreen.screens.first else { return }
+        screenFrame = screen.frame
+        if let left = screen.auxiliaryTopLeftArea, let right = screen.auxiliaryTopRightArea {
+            model.notchSize = CGSize(width: right.minX - left.maxX, height: screen.safeAreaInsets.top)
+        } else {
+            model.notchSize = CGSize(width: 170, height: max(24, screen.frame.maxY - screen.visibleFrame.maxY))
+        }
+        let size = CGSize(width: IslandModel.expandedWidth + 80, height: 240)
+        panel.setFrame(NSRect(x: screenFrame.midX - size.width / 2, y: screenFrame.maxY - size.height,
+                              width: size.width, height: size.height), display: true)
+    }
+
+    private var pointerInside: Bool {
+        let size = model.size
+        // One extra point on top so a pointer pinned to the screen edge still counts.
+        let rect = NSRect(x: screenFrame.midX - size.width / 2, y: screenFrame.maxY - size.height,
+                          width: size.width, height: size.height + 1)
+        return rect.contains(NSEvent.mouseLocation)
+    }
+
+    private func checkWantsExpanded() -> Bool {
+        let inside = pointerInside || model.music.scrub != nil // A drag may stray outside.
+        // Everything outside the visible shape must stay clickable for the apps below.
+        if panel.ignoresMouseEvents == inside { panel.ignoresMouseEvents = !inside }
+        return inside || model.isHeldOpen
+    }
+
+    private func pointerMoved() {
+        // Most mouse movement is nowhere near the notch, so get out early.
+        if !model.expanded, pendingHover == nil, panel.ignoresMouseEvents, !model.isHeldOpen,
+           NSEvent.mouseLocation.y < screenFrame.maxY - model.notchSize.height - 2 { return }
+        let wantsExpanded = checkWantsExpanded()
+        guard wantsExpanded != model.expanded else {
+            pendingHover?.cancel()
+            pendingHover = nil
+            return
+        }
+        guard pendingHover == nil else { return }
+        let work = DispatchWorkItem { [weak self] in
+            guard let self else { return }
+            self.pendingHover = nil
+            // The pointer may have left, or an alert opened, without another mouse event.
+            guard self.checkWantsExpanded() == wantsExpanded else { return }
+            if wantsExpanded { NSHapticFeedbackManager.defaultPerformer.perform(.alignment, performanceTime: .now) }
+            self.model.setExpanded(wantsExpanded)
+        }
+        pendingHover = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + (wantsExpanded ? 0.1 : 0.25), execute: work)
+    }
+
+    /// While open, poll too: a still pointer sends no events, and the panel may auto-close.
+    private func expansionChanged(_ expanded: Bool) {
+        pointerPoll?.invalidate()
+        pointerPoll = nil
+        guard expanded else { return }
+        let timer = Timer(timeInterval: 0.15, repeats: true) { [weak self] _ in self?.pointerMoved() }
+        RunLoop.main.add(timer, forMode: .common)
+        pointerPoll = timer
+    }
+}

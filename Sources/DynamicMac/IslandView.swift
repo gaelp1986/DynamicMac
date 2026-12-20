@@ -1,0 +1,375 @@
+import SwiftUI
+
+/// Black shape whose top corners flare into the screen edge, like the real notch.
+struct NotchShape: Shape {
+    var flare: CGFloat
+    var radius: CGFloat
+
+    var animatableData: AnimatablePair<CGFloat, CGFloat> {
+        get { .init(flare, radius) }
+        set { flare = newValue.first; radius = newValue.second }
+    }
+
+    func path(in r: CGRect) -> Path {
+        var p = Path()
+        p.move(to: CGPoint(x: r.minX - flare, y: r.minY))
+        p.addQuadCurve(to: CGPoint(x: r.minX, y: r.minY + flare), control: CGPoint(x: r.minX, y: r.minY))
+        p.addLine(to: CGPoint(x: r.minX, y: r.maxY - radius))
+        p.addQuadCurve(to: CGPoint(x: r.minX + radius, y: r.maxY), control: CGPoint(x: r.minX, y: r.maxY))
+        p.addLine(to: CGPoint(x: r.maxX - radius, y: r.maxY))
+        p.addQuadCurve(to: CGPoint(x: r.maxX, y: r.maxY - radius), control: CGPoint(x: r.maxX, y: r.maxY))
+        p.addLine(to: CGPoint(x: r.maxX, y: r.minY + flare))
+        p.addQuadCurve(to: CGPoint(x: r.maxX + flare, y: r.minY), control: CGPoint(x: r.maxX, y: r.minY))
+        p.closeSubpath()
+        return p
+    }
+}
+
+struct IslandView: View {
+    @ObservedObject var model: IslandModel
+    @ObservedObject var music: MusicService
+    @ObservedObject var countdown: CountdownService
+    @ObservedObject var battery: BatteryService
+
+    var body: some View {
+        let size = model.size
+        let shape = NotchShape(flare: model.expanded ? 12 : 5, radius: model.expanded ? 26 : 10)
+        ZStack(alignment: .top) {
+            shape.fill(.black)
+                .shadow(color: .black.opacity(model.expanded ? 0.45 : 0), radius: 12, y: 4)
+            ZStack(alignment: .top) {
+                if model.expanded {
+                    expandedContent
+                        .frame(width: size.width, height: size.height)
+                        .transition(.asymmetric(
+                            insertion: .opacity.combined(with: .scale(scale: 0.85, anchor: .top)),
+                            removal: .opacity.animation(.easeOut(duration: 0.1))))
+                } else {
+                    compactContent
+                        .frame(width: size.width, height: size.height)
+                        // Appears once the open view is gone, so the two never overlap.
+                        .transition(.asymmetric(
+                            insertion: .opacity.animation(.easeIn(duration: 0.15).delay(0.15)),
+                            removal: .opacity.animation(.easeOut(duration: 0.08))))
+                }
+            }
+            .frame(width: size.width, height: size.height, alignment: .top)
+            .clipShape(shape) // Nothing may show outside the black while it shrinks.
+        }
+        .frame(width: size.width, height: size.height)
+        .clipShape(Rectangle().inset(by: -30))
+        .animation(.spring(response: 0.4, dampingFraction: 0.8), value: model.compact)
+        .foregroundStyle(.white)
+        .environment(\.colorScheme, .dark)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+    }
+
+    // MARK: Compact — content sits either side of the notch
+
+    private var compactContent: some View {
+        HStack(spacing: 0) {
+            switch model.compact {
+            case .none:
+                EmptyView()
+            case .power:
+                Image(systemName: battery.isPluggedIn ? "bolt.fill" : "bolt.slash.fill")
+                    .foregroundStyle(battery.isPluggedIn ? .green : .orange)
+                Spacer()
+                Text("\(battery.percent ?? 0)%")
+            case .countdown:
+                Image(systemName: countdown.isPaused ? "pause.fill" : "timer").foregroundStyle(.orange)
+                Spacer()
+                CountdownText(countdown: countdown).foregroundStyle(.orange)
+            case .music:
+                Artwork(image: music.cover?.image, size: 20, radius: 5)
+                Spacer()
+                EqualizerBars(colors: music.cover?.colors ?? [.pink, .purple]).frame(width: 18, height: 13)
+            }
+        }
+        .font(.system(size: 12, weight: .semibold).monospacedDigit())
+        .padding(.horizontal, 11)
+    }
+
+    // MARK: Expanded
+
+    private var expandedContent: some View {
+        VStack(spacing: 0) {
+            HStack {
+                Text(Date(), format: .dateTime.weekday(.abbreviated).day().month(.abbreviated))
+                Spacer()
+                if let percent = battery.percent {
+                    Text("\(percent)%")
+                    Image(systemName: battery.symbol).foregroundStyle(battery.isPluggedIn ? .green : .white)
+                }
+            }
+            .font(.system(size: 11, weight: .medium))
+            .foregroundStyle(.white.opacity(0.75))
+            .frame(height: model.notchSize.height)
+
+            musicRow.frame(height: 76)
+            Divider().overlay(.white.opacity(0.12)).padding(.vertical, 6)
+            timerRow.frame(height: 30)
+            Spacer(minLength: 0)
+        }
+        .padding(.horizontal, 22)
+    }
+
+    @ViewBuilder private var musicRow: some View {
+        if let track = music.track {
+            HStack(spacing: 14) {
+                Button(action: music.openPlayer) { Artwork(image: music.cover?.image, size: 64, radius: 12) }
+                    .buttonStyle(IslandButtonStyle())
+                    .help("Open \(track.player.rawValue)")
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(track.title).font(.system(size: 14, weight: .semibold)).lineLimit(1)
+                    Text(track.artist).font(.system(size: 12)).foregroundStyle(.white.opacity(0.6)).lineLimit(1)
+                    ProgressRow(track: track, music: music)
+                }
+                HStack(spacing: 12) {
+                    iconButton("backward.fill", size: 14, label: "Previous", action: music.previous)
+                    iconButton(track.isPlaying ? "pause.fill" : "play.fill", size: 22,
+                               label: track.isPlaying ? "Pause" : "Play", action: music.playPause)
+                    iconButton("forward.fill", size: 14, label: "Next", action: music.next)
+                }
+            }
+        } else {
+            HStack(spacing: 14) {
+                Artwork(image: nil, size: 64, radius: 12)
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(music.permissionDenied ? "Permission needed" : "Nothing playing")
+                        .font(.system(size: 14, weight: .semibold))
+                    Text(music.permissionDenied
+                         ? "Allow DynamicMac in System Settings › Privacy & Security › Automation"
+                         : "Play something in Music or Spotify")
+                        .font(.system(size: 12)).foregroundStyle(.white.opacity(0.6))
+                }
+                Spacer()
+                if !music.permissionDenied {
+                    Button("Open Music", action: music.openPlayer).buttonStyle(IslandButtonStyle(pill: true))
+                }
+            }
+        }
+    }
+
+    private var timerRow: some View {
+        HStack(spacing: 8) {
+            Image(systemName: "timer").foregroundStyle(.orange)
+            if countdown.isActive {
+                CountdownText(countdown: countdown)
+                    .font(.system(size: 18, weight: .semibold).monospacedDigit())
+                    .foregroundStyle(.orange)
+                Spacer()
+                Button(countdown.isPaused ? "Resume" : "Pause", action: countdown.togglePause)
+                Button("Cancel", action: countdown.cancel)
+            } else {
+                Text(countdown.justFinished ? "Time's up!" : "Timer")
+                    .foregroundStyle(countdown.justFinished ? .orange : .white)
+                Spacer()
+                ForEach([1, 5, 15, 25, 60], id: \.self) { minutes in
+                    Button("\(minutes)m") { countdown.start(seconds: Double(minutes) * 60) }
+                }
+            }
+        }
+        .font(.system(size: 12, weight: .semibold))
+        .buttonStyle(IslandButtonStyle(pill: true))
+    }
+
+    private func iconButton(_ symbol: String, size: CGFloat, label: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Image(systemName: symbol).font(.system(size: size)).frame(width: 26, height: 32).contentShape(Rectangle())
+        }
+        .buttonStyle(IslandButtonStyle())
+        .accessibilityLabel(label)
+    }
+}
+
+// MARK: - Pieces
+
+struct IslandButtonStyle: ButtonStyle {
+    var pill = false
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .padding(.horizontal, pill ? 10 : 0)
+            .padding(.vertical, pill ? 5 : 0)
+            .background(Capsule().fill(.white.opacity(pill ? 0.14 : 0)))
+            .contentShape(Rectangle())
+            .scaleEffect(configuration.isPressed ? 0.88 : 1)
+            .opacity(configuration.isPressed ? 0.7 : 1)
+            .animation(.spring(response: 0.25, dampingFraction: 0.6), value: configuration.isPressed)
+    }
+}
+
+struct Artwork: View {
+    let image: NSImage?
+    let size: CGFloat
+    let radius: CGFloat
+
+    var body: some View {
+        ZStack {
+            face
+                .frame(width: size, height: size)
+                .clipShape(RoundedRectangle(cornerRadius: radius, style: .continuous))
+                .id(image.map(ObjectIdentifier.init))
+                .transition(.coverFlip)
+        }
+        .frame(width: size, height: size)
+        .animation(.linear(duration: CoverFlip.half * 2), value: image)
+    }
+
+    @ViewBuilder private var face: some View {
+        if let image {
+            Image(nsImage: image).resizable().scaledToFill()
+        } else {
+            ZStack {
+                LinearGradient(colors: [.pink, .purple], startPoint: .topLeading, endPoint: .bottomTrailing)
+                Image(systemName: "music.note").font(.system(size: size * 0.45, weight: .semibold))
+            }
+        }
+    }
+}
+
+/// One face of a card turning around its vertical axis. Edge-on, at 90 degrees, it can't be seen.
+struct CoverFlip: ViewModifier {
+    static let half = 0.14
+    var angle: Double
+
+    func body(content: Content) -> some View {
+        content.rotation3DEffect(.degrees(angle), axis: (x: 0, y: 1, z: 0), perspective: 0.5)
+    }
+}
+
+extension AnyTransition {
+    /// Right to left: the old cover turns edge-on, then the new one finishes the turn.
+    static var coverFlip: AnyTransition {
+        .asymmetric(
+            insertion: .modifier(active: CoverFlip(angle: 90), identity: CoverFlip(angle: 0))
+                .animation(.easeOut(duration: CoverFlip.half).delay(CoverFlip.half)),
+            removal: .modifier(active: CoverFlip(angle: -90), identity: CoverFlip(angle: 0))
+                .animation(.easeIn(duration: CoverFlip.half)))
+    }
+}
+
+/// Core Animation runs these bars outside the app, so they cost almost no CPU here.
+struct EqualizerBars: NSViewRepresentable {
+    let colors: [Color]
+
+    func makeNSView(context: Context) -> EqualizerView { EqualizerView() }
+    func updateNSView(_ view: EqualizerView, context: Context) { view.colors = colors.map { NSColor($0).cgColor } }
+}
+
+final class EqualizerView: NSView {
+    private let bars = (0..<4).map { _ in CALayer() }
+
+    /// Each bar gets one solid color, blended from first to last. A gradient behind a mask costs more to draw.
+    var colors: [CGColor] = [] {
+        didSet {
+            guard colors != oldValue, let first = colors.first.flatMap(NSColor.init(cgColor:)),
+                  let last = colors.last.flatMap(NSColor.init(cgColor:)) else { return }
+            for (i, bar) in bars.enumerated() {
+                let fraction = CGFloat(i) / CGFloat(bars.count - 1)
+                bar.backgroundColor = (first.blended(withFraction: fraction, of: last) ?? first).cgColor
+            }
+        }
+    }
+
+    override init(frame: NSRect) {
+        super.init(frame: frame)
+        wantsLayer = true
+        bars.forEach { layer?.addSublayer($0) }
+    }
+
+    required init?(coder: NSCoder) { fatalError("not used") }
+
+    override func layout() {
+        super.layout()
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        let gap: CGFloat = 2
+        let width = (bounds.width - gap * CGFloat(bars.count - 1)) / CGFloat(bars.count)
+        for (i, bar) in bars.enumerated() {
+            bar.frame = CGRect(x: CGFloat(i) * (width + gap), y: 0, width: width, height: bounds.height)
+            bar.cornerRadius = width / 2
+        }
+        CATransaction.commit()
+        animate()
+    }
+
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        if window != nil { animate() }
+    }
+
+    private func animate() {
+        let patterns: [[CGFloat]] = [[0.3, 0.8, 0.45, 1, 0.3], [0.9, 0.4, 1, 0.55, 0.9],
+                                     [0.5, 1, 0.35, 0.75, 0.5], [0.8, 0.35, 0.7, 0.3, 0.8]]
+        for (i, bar) in bars.enumerated() {
+            let animation = CAKeyframeAnimation(keyPath: "bounds.size.height")
+            animation.values = patterns[i].map { $0 * bounds.height }
+            animation.duration = 1.1 + Double(i) * 0.17
+            animation.calculationMode = .cubic
+            animation.repeatCount = .infinity
+            // Plenty for tiny bars, and far less drawing than the display's full rate.
+            animation.preferredFrameRateRange = CAFrameRateRange(minimum: 10, maximum: 20, preferred: 15)
+            animation.isRemovedOnCompletion = false
+            bar.add(animation, forKey: "bounce")
+        }
+    }
+}
+
+struct CountdownText: View {
+    @ObservedObject var countdown: CountdownService
+
+    var body: some View {
+        TimelineView(.periodic(from: .now, by: 0.5)) { context in
+            Text(clock(countdown.remaining(at: context.date).rounded(.up)))
+        }
+    }
+}
+
+struct ProgressRow: View {
+    let track: Track
+    @ObservedObject var music: MusicService
+
+    var body: some View {
+        let dragged = music.scrub
+        TimelineView(.periodic(from: .now, by: 1)) { context in
+            let position = dragged.map { $0 * track.duration } ?? track.position(at: context.date)
+            HStack(spacing: 6) {
+                Text(clock(position))
+                GeometryReader { geo in
+                    ZStack(alignment: .leading) {
+                        Capsule().fill(.white.opacity(0.2))
+                        Capsule().fill(.white)
+                            .frame(width: track.duration > 0 ? geo.size.width * position / track.duration : 0)
+                    }
+                    .frame(height: dragged == nil ? 4 : 7)
+                    .frame(maxHeight: .infinity)
+                    .contentShape(Rectangle())
+                    .gesture(scrub(width: geo.size.width))
+                    .animation(.easeOut(duration: 0.15), value: dragged == nil)
+                }
+                .frame(height: 18) // Taller than the line, so it is easy to grab.
+                Text(clock(track.duration))
+            }
+            .font(.system(size: 10).monospacedDigit())
+            .foregroundStyle(.white.opacity(dragged == nil ? 0.6 : 1))
+        }
+        .onDisappear { music.scrub = nil }
+    }
+
+    private func scrub(width: CGFloat) -> some Gesture {
+        DragGesture(minimumDistance: 0)
+            .onChanged { value in
+                guard track.duration > 0, width > 0 else { return }
+                music.scrub = min(max(0, value.location.x / width), 1)
+            }
+            .onEnded { _ in music.finishScrub() }
+    }
+}
+
+private func clock(_ seconds: TimeInterval) -> String {
+    let s = Int(seconds)
+    return s >= 3600 ? String(format: "%d:%02d:%02d", s / 3600, s / 60 % 60, s % 60)
+                     : String(format: "%d:%02d", s / 60, s % 60)
+}

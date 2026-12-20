@@ -1,0 +1,35 @@
+# DynamicMac
+
+A Dynamic Island for the Mac notch, written in Swift. On Macs without a notch it sits at the top of the screen instead.
+
+- **Music:** cover art, play/pause/skip and a draggable progress bar for Apple Music and Spotify, with bars colored from the cover
+- **Timer:** presets from 1 to 60 minutes, with the countdown beside the notch
+- **Battery:** percentage, plus an alert when you connect or disconnect the charger
+
+Spotify support and Macs without a notch have not been tested on real setups yet. Reports are welcome.
+
+## Build and run
+
+Needs macOS 14 or later and Apple's command line tools (`xcode-select --install`). Xcode is not required.
+
+    ./build.sh --run
+
+Hover over the notch to open it. Quit and Launch at Login are in the capsule icon in the menu bar. The first time a player is open, macOS asks whether DynamicMac may control it; music needs that permission.
+
+## Code
+
+Everything is in `Sources/DynamicMac`:
+
+- `IslandController.swift`: window position, hover, click-through
+- `IslandModel.swift`: what is showing, sizes and animations
+- `IslandView.swift`: all the UI
+- `Cover.swift`: cover art and its colors
+- `MusicService`, `CountdownService`, `BatteryService`: data sources
+
+## Contributing
+
+Issues and pull requests are welcome. To work on the UI with sample content, quit the running copy first:
+
+    DYNAMICMAC_DEMO=expanded build/DynamicMac.app/Contents/MacOS/DynamicMac   # or =compact
+
+SwiftUI's `@State` needs a plugin that the command line tools may lack, so shared state lives in the services to keep the project building without Xcode.
