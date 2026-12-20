@@ -40,7 +40,7 @@ struct IslandView: View {
                 .shadow(color: .black.opacity(model.expanded ? 0.45 : 0), radius: 12, y: 4)
             ZStack(alignment: .top) {
                 if model.expanded {
-                    expandedContent
+                    Group { if model.dropping { DropContent(drop: model.drop, notchHeight: model.notchSize.height) } else { expandedContent } }
                         .frame(width: size.width, height: size.height)
                         .transition(.asymmetric(
                             insertion: .opacity.combined(with: .scale(scale: 0.85, anchor: .top)),

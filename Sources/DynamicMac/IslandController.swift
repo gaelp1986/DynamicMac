@@ -50,11 +50,11 @@ final class IslandController {
                                                object: nil, queue: .main) { [weak self] _ in self?.reposition() }
 
         // Mouse monitors need no permission, unlike keyboard ones.
-        let mask: NSEvent.EventTypeMask = [.mouseMoved, .leftMouseDragged]
-        if let m = NSEvent.addGlobalMonitorForEvents(matching: mask, handler: { [weak self] _ in self?.pointerMoved() }) {
+        let mask: NSEvent.EventTypeMask = [.mouseMoved, .leftMouseDragged, .leftMouseDown, .leftMouseUp]
+        if let m = NSEvent.addGlobalMonitorForEvents(matching: mask, handler: { [weak self] e in self?.mouseEvent(e) }) {
             monitors.append(m)
         }
-        if let m = NSEvent.addLocalMonitorForEvents(matching: mask, handler: { [weak self] e in self?.pointerMoved(); return e }) {
+        if let m = NSEvent.addLocalMonitorForEvents(matching: mask, handler: { [weak self] e in self?.mouseEvent(e); return e }) {
             monitors.append(m)
         }
 
@@ -88,6 +88,38 @@ final class IslandController {
         // Everything outside the visible shape must stay clickable for the apps below.
         if panel.ignoresMouseEvents == inside { panel.ignoresMouseEvents = !inside }
         return inside || model.isHeldOpen
+    }
+
+    private func mouseEvent(_ event: NSEvent) {
+        switch event.type {
+        case .leftMouseDown: model.drop.mouseDown()
+        case .leftMouseUp: dragEnded()
+        case .leftMouseDragged: dragMoved()
+        default: break
+        }
+        pointerMoved()
+    }
+
+    /// Files dragged to the notch open the AirDrop zone. The panel must take mouse events to receive the drop.
+    private func dragMoved() {
+        guard !model.dropping else { return }
+        let p = NSEvent.mouseLocation
+        // Same cheap exit as hovering: the pasteboard is only looked at near the notch.
+        guard p.y >= screenFrame.maxY - model.notchSize.height - 40,
+              abs(p.x - screenFrame.midX) <= IslandModel.expandedWidth / 2,
+              model.drop.isDraggingFiles else { return }
+        pendingHover?.cancel()
+        pendingHover = nil
+        panel.ignoresMouseEvents = false
+        NSHapticFeedbackManager.defaultPerformer.perform(.alignment, performanceTime: .now)
+        model.setDropping(true)
+    }
+
+    /// The drop itself arrives around the same time, so wait a moment before leaving the drop state.
+    private func dragEnded() {
+        // Other clicks leave it alone, which also keeps DYNAMICMAC_DEMO=drop up.
+        guard model.drop.mouseUp(), model.dropping else { return }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { [weak self] in self?.model.setDropping(false) }
     }
 
     private func pointerMoved() {

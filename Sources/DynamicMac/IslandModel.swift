@@ -9,17 +9,20 @@ final class IslandModel: ObservableObject {
     @Published var notchSize = CGSize(width: 185, height: 32)
     /// Briefly true after the charger is connected or removed.
     @Published private(set) var showsPowerChange = false
+    /// Files are being dragged over the island, so it shows the AirDrop zone.
+    @Published private(set) var dropping = false
 
     let music = MusicService()
     let countdown = CountdownService()
     let battery = BatteryService()
     let calendar = CalendarService()
+    let drop = DropService()
 
     private var powerChangeHide: DispatchWorkItem?
     private var heldOpenUntil = Date.distantPast
     private var subscriptions: Set<AnyCancellable> = []
 
-    /// DYNAMICMAC_DEMO=expanded|compact shows sample content, for working on the UI.
+    /// DYNAMICMAC_DEMO=expanded|compact|drop shows sample content, for working on the UI.
     private let demo = ProcessInfo.processInfo.environment["DYNAMICMAC_DEMO"]
 
     init() {
@@ -37,7 +40,8 @@ final class IslandModel: ObservableObject {
         if let demo {
             music.showDemo()
             calendar.showDemo()
-            if demo == "expanded" { holdOpen(for: .infinity) }
+            if demo == "expanded" || demo == "drop" { holdOpen(for: .infinity) }
+            if demo == "drop" { setDropping(true) }
         } else {
             music.start()
             calendar.start()
@@ -73,7 +77,14 @@ final class IslandModel: ObservableObject {
         withAnimation(value ? .spring(response: 0.38, dampingFraction: 0.74)
                             : .spring(response: 0.34, dampingFraction: 0.9)) {
             expanded = value
+            if !value { dropping = false }
         }
+    }
+
+    /// Dropping always opens the island; closing it ends the drop state.
+    func setDropping(_ value: Bool) {
+        if value { setExpanded(true) }
+        withAnimation(.spring(response: 0.3, dampingFraction: 0.85)) { dropping = value }
     }
 
     private func holdOpen(for seconds: TimeInterval) {

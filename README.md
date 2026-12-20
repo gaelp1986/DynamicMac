@@ -10,6 +10,7 @@ For people who don't want to pay for [Canopy](https://getcanopy.pro/) :)
 - **Timer:** presets from 1 to 60 minutes, with the countdown beside the notch
 - **Battery:** percentage, plus an alert when you connect or disconnect the charger
 - **Calendar:** your next event with its time and a Join button for Zoom, Meet, Teams and FaceTime links, plus "in 5m" beside the notch shortly before it starts
+- **AirDrop:** drag files onto the notch and drop them to open the AirDrop picker
 
 Spotify support and Macs without a notch have not been tested on real setups yet. Reports are welcome.
 
@@ -28,15 +29,17 @@ Everything is in `Sources/DynamicMac`:
 - `IslandController.swift`: window position, hover, click-through
 - `IslandModel.swift`: what is showing, sizes and animations
 - `IslandView.swift`: all the UI
+- `DropViews.swift`: the AirDrop drop zone
 - `Cover.swift`: cover art and its colors
 - `CalendarViews.swift`: the calendar row and its closed "in 5m" state
 - `MusicService`, `CountdownService`, `BatteryService`, `CalendarService`: data sources. None of them poll: they wait for system notifications, and the calendar sets one timer for the next start or end
+- `DropService.swift`: spots file drags near the notch and hands dropped files to AirDrop
 
 ## Contributing
 
 Issues and pull requests are welcome. To work on the UI with sample content, quit the running copy first:
 
-    DYNAMICMAC_DEMO=expanded build/DynamicMac.app/Contents/MacOS/DynamicMac   # or =compact
+    DYNAMICMAC_DEMO=expanded build/DynamicMac.app/Contents/MacOS/DynamicMac   # or =compact, =drop
 
 SwiftUI's `@State` needs a plugin that the command line tools may lack, so shared state lives in the services to keep the project building without Xcode.
 
