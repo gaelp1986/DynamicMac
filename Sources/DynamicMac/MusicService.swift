@@ -1,8 +1,33 @@
 import AppKit
 import ImageIO
 
+/// The app a track plays in: Music, Spotify, a browser, anything that shows up in Control Center.
+struct SourceApp: Equatable {
+    let bundleID: String
+    let name: String
+    let icon: NSImage?
+
+    static func == (a: SourceApp, b: SourceApp) -> Bool { a.bundleID == b.bundleID }
+
+    private static var known: [String: SourceApp] = [:]
+
+    /// Looked up once per app, since the view asks for the name and icon on every redraw.
+    static func resolve(bundleID: String, pid: pid_t) -> SourceApp {
+        let running = pid > 0 ? NSRunningApplication(processIdentifier: pid) : nil
+        let id = bundleID.isEmpty ? running?.bundleIdentifier ?? "" : bundleID
+        if let app = known[id] { return app }
+        let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: id) ?? running?.bundleURL
+        let name = NSRunningApplication.runningApplications(withBundleIdentifier: id).first?.localizedName
+            ?? url.map { FileManager.default.displayName(atPath: $0.path).replacingOccurrences(of: ".app", with: "") }
+            ?? running?.localizedName ?? "the player"
+        let app = SourceApp(bundleID: id, name: name, icon: url.map { NSWorkspace.shared.icon(forFile: $0.path) })
+        if !id.isEmpty { known[id] = app }
+        return app
+    }
+}
+
 struct Track: Equatable {
-    var player: MusicService.Player
+    var app: SourceApp
     var title: String
     var artist: String
     var album: String
@@ -13,54 +38,31 @@ struct Track: Equatable {
 
     func position(at date: Date) -> TimeInterval {
         let p = isPlaying ? position + date.timeIntervalSince(fetchedAt) : position
-        return min(max(0, p), duration)
+        return duration > 0 ? min(max(0, p), duration) : max(0, p)
     }
 
-    var coverKey: NSString { [player.rawValue, title, artist, album].joined(separator: "\u{1F}") as NSString }
+    var coverKey: NSString { [app.bundleID, title, artist, album].joined(separator: "\u{1F}") as NSString }
 
     func isSameSong(as other: Track?) -> Bool {
         guard let other else { return false }
-        return player == other.player && title == other.title && artist == other.artist && album == other.album
+        return app == other.app && title == other.title && artist == other.artist && album == other.album
     }
 }
 
-/// Reads and controls Music and Spotify through AppleScript.
-/// Both apps broadcast a notification on every change, so there is no constant polling.
+/// Whatever macOS shows as Now Playing in Control Center: Music, Spotify, videos in Safari or Chrome, and so on.
+/// Everything comes from NowPlayingHelper as it happens, so there is no polling and no AppleScript.
 final class MusicService: ObservableObject {
-    enum Player: String, CaseIterable {
-        case music = "Music"
-        case spotify = "Spotify"
-
-        var bundleID: String { self == .music ? "com.apple.Music" : "com.spotify.client" }
-        var notification: Notification.Name {
-            .init(self == .music ? "com.apple.Music.playerInfo" : "com.spotify.client.PlaybackStateChanged")
-        }
-        /// Asked on the main thread, because elsewhere macOS sometimes wrongly answers no.
-        /// Nothing on the main thread waits for the script queues, so this can't deadlock.
-        var isRunning: Bool {
-            func check() -> Bool { !NSRunningApplication.runningApplications(withBundleIdentifier: bundleID).isEmpty }
-            return Thread.isMainThread ? check() : DispatchQueue.main.sync(execute: check)
-        }
-    }
-
     @Published private(set) var track: Track?
     /// Just after a song change this is still the previous cover, until the new one is ready.
     @Published private(set) var cover: Cover?
     /// Where the progress bar is being dragged to, from 0 to 1. Keeps the island open meanwhile.
     @Published var scrub: Double?
-    @Published private(set) var permissionDenied = false
+    /// True when the helper keeps failing, for example if a macOS update closes the way it reads Now Playing.
+    @Published private(set) var isUnavailable = false
 
-    private let queue = DispatchQueue(label: "dynamicmac.music")
-    /// Separate, so a slow cover never holds up the controls.
+    private let helper = NowPlayingHelper()
+    /// Separate, so decoding a large cover never holds up the island.
     private let artworkQueue = DispatchQueue(label: "dynamicmac.artwork")
-    /// Players whose permission prompt has been answered. Only used on `queue`.
-    private var answered: Set<Player> = []
-    private var refreshScheduled = false
-    private var isRefreshing = false
-    private var needsAnotherRefresh = false
-    private var isLoadingArtwork = false
-    private var artworkAttempts = 0
-    private var artworkRetry: DispatchWorkItem?
     private var songChangedAt = Date()
     private var hasCurrentCover = false
     private var staleCoverExpiry: DispatchWorkItem?
@@ -70,26 +72,23 @@ final class MusicService: ObservableObject {
         cache.countLimit = 50
         return cache
     }()
-    /// Music often has no cover yet when a song starts, so ask again quickly, then back off.
-    private static let artworkRetryDelays: [TimeInterval] = [0.1, 0.15, 0.2, 0.3, 0.4, 0.6, 1, 2, 3]
     private var isDemo = false
 
     func start() {
-        for player in Player.allCases {
-            DistributedNotificationCenter.default().addObserver(forName: player.notification, object: nil, queue: .main) { [weak self] _ in
-                self?.refreshSoon()
-            }
-        }
+        helper.onMessage = { [weak self] in self?.received($0) }
+        helper.onAvailabilityChange = { [weak self] in self?.isUnavailable = !$0 }
+        helper.start()
+        // Some players vanish without telling Now Playing; ask again when one quits.
         NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.didTerminateApplicationNotification,
-                                                          object: nil, queue: .main) { [weak self] _ in
-            if let self, let track = self.track, !track.player.isRunning { self.refresh() }
+                                                          object: nil, queue: .main) { [weak self] note in
+            let quit = note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication
+            if let self, let track = self.track, quit?.bundleIdentifier == track.app.bundleID { self.helper.send("refresh") }
         }
-        refresh()
     }
 
-    func playPause() { command("playpause") }
-    func next() { command("next track") }
-    func previous() { command("previous track") }
+    func playPause() { command("toggle") }
+    func next() { command("next") }
+    func previous() { command("previous") }
 
     func finishScrub() {
         guard let fraction = scrub else { return }
@@ -98,89 +97,48 @@ final class MusicService: ObservableObject {
         current.position = fraction * current.duration
         current.fetchedAt = Date()
         track = current // Move the bar now rather than after the player answers.
-        command("set player position to \(String(format: "%.2f", current.position))")
+        command("seek \(String(format: "%.2f", locale: Locale(identifier: "en_US_POSIX"), current.position))")
     }
 
     func openPlayer() {
-        let player = track?.player ?? .music
-        guard let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: player.bundleID) else { return }
+        let id = track?.app.bundleID ?? "com.apple.Music"
+        guard let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: id) else { return }
         NSWorkspace.shared.openApplication(at: url, configuration: .init())
     }
 
-    private func command(_ verb: String) {
-        guard !isDemo, let player = track?.player else { return }
-        queue.async { [weak self] in
-            guard player.isRunning else { return }
-            _ = Self.run(Self.script(player, "tell application id \"\(player.bundleID)\" to \(verb)"), timeout: 5)
-            DispatchQueue.main.async { self?.refreshSoon() }
-        }
-    }
-
-    /// Skipping a track fires several notifications in a burst; handle them once.
-    private func refreshSoon() {
-        guard !refreshScheduled else { return }
-        refreshScheduled = true
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) { [weak self] in
-            self?.refreshScheduled = false
-            self?.refresh()
-        }
-    }
-
-    /// For opening the island: skips the work if the track was read moments ago.
-    func refreshIfStale() {
-        if let track, Date().timeIntervalSince(track.fetchedAt) < 5 { return }
-        refresh()
-    }
-
-    func refresh() {
+    private func command(_ line: String) {
         guard !isDemo else { return }
-        guard !isRefreshing else { needsAnotherRefresh = true; return }
-        isRefreshing = true
-        let shown = track
-        queue.async { [weak self] in
-            guard let self else { return }
-            var denied = false
-            var found: [Track] = []
-            // Only ask running apps: scripting a closed app would launch it.
-            for player in Player.allCases where player.isRunning {
-                // The first script may be waiting for someone to answer the permission prompt.
-                switch Self.run(Self.statusScript(player), timeout: self.answered.contains(player) ? 5 : nil) {
-                case .success(let text):
-                    self.answered.insert(player)
-                    if let t = Self.parse(text, player: player) { found.append(t) }
-                case .failure(let error):
-                    if error.isPermission {
-                        denied = true
-                    } else if let shown, shown.player == player, player.isRunning {
-                        found.append(shown) // Most likely a hiccup, so keep what is shown.
-                    }
-                }
-            }
-            let best = Self.choose(from: found, shown: shown?.player)
-            DispatchQueue.main.async {
-                self.isRefreshing = false
-                self.apply(best, denied: denied)
-                if self.needsAnotherRefresh {
-                    self.needsAnotherRefresh = false
-                    self.refreshSoon()
-                }
-            }
-        }
+        helper.send(line)
     }
 
-    private static func choose(from found: [Track], shown: Player?) -> Track? {
-        found.first(where: \.isPlaying) ?? found.first(where: { $0.player == shown }) ?? found.first
+    /// For opening the island: the helper already pushes every change, so this only guards against
+    /// a player that stopped reporting. One cheap read, and only if nothing came in for a while.
+    func refreshIfStale() {
+        guard !isDemo, let track, Date().timeIntervalSince(track.fetchedAt) > 30 else { return }
+        helper.send("refresh")
     }
 
-    private func apply(_ new: Track?, denied: Bool) {
-        permissionDenied = denied && new == nil
+    private func received(_ message: [String: Any]) {
+        guard let title = message["title"] as? String, !title.isEmpty else { return apply(nil) }
+        let app = SourceApp.resolve(bundleID: message["app"] as? String ?? "",
+                                    pid: (message["pid"] as? NSNumber)?.int32Value ?? 0)
+        let new = Track(app: app, title: title, artist: message["artist"] as? String ?? "",
+                        album: message["album"] as? String ?? "",
+                        duration: (message["duration"] as? NSNumber)?.doubleValue ?? 0,
+                        position: (message["position"] as? NSNumber)?.doubleValue ?? 0,
+                        isPlaying: (message["playing"] as? NSNumber)?.boolValue ?? false, fetchedAt: Date())
+        apply(new)
+        // The helper sends a cover once per song, so decode it whenever one comes.
+        if let artwork = message["artwork"] as? String { loadArtwork(artwork, for: new) }
+    }
+
+    private func apply(_ new: Track?) {
         let sameSong = new?.isSameSong(as: track) ?? false
-        track = new
+        if new != track { track = new }
         guard !sameSong else { return }
+        if let new { NSLog("DynamicMac: now playing in %@ (%@): %@", new.app.name, new.isPlaying ? "playing" : "paused", new.title) }
         songChangedAt = Date()
         scrub = nil // That drag was meant for the previous song.
-        artworkAttempts = 0
-        artworkRetry?.cancel()
         staleCoverExpiry?.cancel()
         let cached = new.flatMap { covers.object(forKey: $0.coverKey) }
         hasCurrentCover = cached != nil
@@ -192,141 +150,30 @@ final class MusicService: ObservableObject {
             staleCoverExpiry = expiry
             DispatchQueue.main.asyncAfter(deadline: .now() + 1.5, execute: expiry)
         }
-        loadArtwork()
     }
 
-    /// One load at a time.
-    private func loadArtwork() {
-        guard !isLoadingArtwork, !hasCurrentCover, artworkAttempts <= Self.artworkRetryDelays.count, let song = track else { return }
-        isLoadingArtwork = true
-        artworkAttempts += 1
+    private func loadArtwork(_ base64: String, for song: Track) {
         artworkQueue.async { [weak self] in
-            let loaded = Self.fetchArtwork(for: song)
+            let loaded = Data(base64Encoded: base64).flatMap(Self.thumbnail)
             DispatchQueue.main.async {
-                guard let self else { return }
-                self.isLoadingArtwork = false
-                if let loaded { self.covers.setObject(loaded, forKey: song.coverKey) }
-                guard song.isSameSong(as: self.track) else { return self.loadArtwork() }
-                if let loaded {
-                    self.staleCoverExpiry?.cancel()
-                    self.hasCurrentCover = true
-                    self.cover = loaded
-                    NSLog("DynamicMac: cover ready after %.2f s, attempt %d",
-                          Date().timeIntervalSince(self.songChangedAt), self.artworkAttempts)
-                    return
+                guard let self, let loaded else { return }
+                self.covers.setObject(loaded, forKey: song.coverKey)
+                guard song.isSameSong(as: self.track) else { return }
+                self.staleCoverExpiry?.cancel()
+                if !self.hasCurrentCover {
+                    NSLog("DynamicMac: cover ready after %.2f s", Date().timeIntervalSince(self.songChangedAt))
                 }
-                guard self.artworkAttempts <= Self.artworkRetryDelays.count else {
-                    NSLog("DynamicMac: no cover after %d attempts", self.artworkAttempts)
-                    return
-                }
-                let delay = Self.artworkRetryDelays[self.artworkAttempts - 1]
-                let retry = DispatchWorkItem { [weak self] in self?.loadArtwork() }
-                self.artworkRetry = retry
-                DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: retry)
+                self.hasCurrentCover = true
+                self.cover = loaded
             }
         }
     }
 
     func showDemo() {
         isDemo = true
-        track = Track(player: .music, title: "Midnight Drive", artist: "Sample Artist", album: "Demo",
-                      duration: 214, position: 71, isPlaying: true, fetchedAt: Date())
-    }
-
-    // MARK: AppleScript
-
-    private struct ScriptError: Error {
-        /// nil when the script timed out or never started.
-        var number: Int?
-        var isPermission: Bool { number == -1743 }
-    }
-
-    /// Stops first if the player has quit, because `tell` would launch it again.
-    private static func script(_ player: Player, _ body: String) -> String {
-        "if application id \"\(player.bundleID)\" is not running then error number -600\n" + body
-    }
-
-    /// Streams can lack any of these, so each is read on its own and falls back to a default.
-    private static func read(_ variable: String, _ expression: String, default fallback: String = "\"\"") -> String {
-        """
-        set \(variable) to \(fallback)
-        try
-            set v to \(expression)
-            if v is not missing value then set \(variable) to v
-        end try
-        """
-    }
-
-    private static let readSong = [read("n", "name of t"), read("a", "artist of t"), read("b", "album of t")]
-        .joined(separator: "\n")
-
-    private static func statusScript(_ player: Player) -> String {
-        // Whole milliseconds avoid locale-dependent decimal separators.
-        let duration = player == .music ? "(duration of t) * 1000" : "duration of t"
-        return script(player, """
-        tell application id "\(player.bundleID)"
-            if player state is stopped then return ""
-            try
-                set t to current track
-            on error number -1728
-                return ""
-            end try
-            set s to character id 31
-            set p to "paused"
-            if player state is playing then set p to "playing"
-            \(read("d", "round (\(duration))", default: "0"))
-            \(read("x", "round (player position * 1000)", default: "0"))
-            \(readSong)
-            return n & s & a & s & b & s & d & s & x & s & p
-        end tell
-        """)
-    }
-
-    private static func parse(_ text: String, player: Player) -> Track? {
-        let f = text.components(separatedBy: "\u{1F}")
-        guard f.count == 6 else { return nil }
-        return Track(player: player, title: f[0], artist: f[1], album: f[2],
-                     duration: (Double(f[3]) ?? 0) / 1000, position: (Double(f[4]) ?? 0) / 1000,
-                     isPlaying: f[5] == "playing", fetchedAt: Date())
-    }
-
-    /// nil if there is no cover, or if the player has already moved on to another song.
-    private static func fetchArtwork(for song: Track) -> Cover? {
-        let player = song.player
-        guard player.isRunning else { return nil }
-        let file = FileManager.default.temporaryDirectory.appendingPathComponent("dynamicmac-\(UUID().uuidString)")
-        defer { try? FileManager.default.removeItem(at: file) }
-        let source = switch player {
-        case .spotify: "set u to artwork url of t\nend tell"
-        case .music: """
-            set d to raw data of artwork 1 of t
-            end tell
-            set u to ""
-            set f to open for access POSIX file "\(file.path)" with write permission
-            write d to f
-            close access f
-            """
-        }
-        guard case .success(let text) = run(script(player, """
-        tell application id "\(player.bundleID)"
-            set t to current track
-            \(readSong)
-            \(source)
-        set s to character id 31
-        return n & s & a & s & b & s & u
-        """), timeout: 10) else { return nil }
-
-        let f = text.components(separatedBy: "\u{1F}")
-        guard f.count == 4, f[0] == song.title, f[1] == song.artist, f[2] == song.album else { return nil }
-        switch player {
-        case .spotify:
-            guard let url = URL(string: f[3]), let data = ArtworkDownload.fetch(url) else { return nil }
-            return thumbnail(data)
-        case .music:
-            guard let bytes = try? file.resourceValues(forKeys: [.fileSizeKey]).fileSize, bytes <= 32_000_000,
-                  let data = try? Data(contentsOf: file) else { return nil }
-            return thumbnail(data)
-        }
+        track = Track(app: SourceApp.resolve(bundleID: "com.apple.Music", pid: 0), title: "Midnight Drive",
+                      artist: "Sample Artist", album: "Demo", duration: 214, position: 71, isPlaying: true,
+                      fetchedAt: Date())
     }
 
     /// Checks the dimensions before decoding: a tiny file can expand to gigabytes.
@@ -342,74 +189,5 @@ final class MusicService: ObservableObject {
                   kCGImageSourceThumbnailMaxPixelSize: 256,
               ] as CFDictionary) else { return nil }
         return Cover(image)
-    }
-
-    /// Runs out of process so a slow player or permission prompt never freezes the island.
-    private static func run(_ source: String, timeout: TimeInterval?) -> Result<String, ScriptError> {
-        let process = Process()
-        process.executableURL = URL(fileURLWithPath: "/usr/bin/osascript")
-        process.arguments = ["-e", source]
-        let out = Pipe(), err = Pipe()
-        process.standardOutput = out
-        process.standardError = err
-        do { try process.run() } catch { return .failure(.init()) }
-        let stop = DispatchWorkItem { process.terminate() }
-        if let timeout { DispatchQueue.global().asyncAfter(deadline: .now() + timeout, execute: stop) }
-        let output = out.fileHandleForReading.readDataToEndOfFile()
-        let errors = err.fileHandleForReading.readDataToEndOfFile()
-        process.waitUntilExit()
-        stop.cancel()
-        guard process.terminationStatus == 0 else {
-            // The message ends in the error number, like "(-1743)". The rest can contain song names.
-            let number = String(decoding: errors, as: UTF8.self)
-                .split(separator: "(").last.flatMap { Int($0.prefix { $0 != ")" }) }
-            NSLog("DynamicMac: AppleScript failed: %@", number.map(String.init) ?? "no answer")
-            return .failure(.init(number: number))
-        }
-        return .success(String(decoding: output, as: UTF8.self).trimmingCharacters(in: .newlines))
-    }
-}
-
-/// Downloads a cover over https only, with limits on size and total time.
-private final class ArtworkDownload: NSObject, URLSessionDataDelegate {
-    private static let maxBytes = 10_000_000
-    private var data = Data()
-    private var succeeded = false
-    private let done = DispatchSemaphore(value: 0)
-
-    /// Blocks, so never call it on the main thread.
-    static func fetch(_ url: URL) -> Data? {
-        guard isAllowed(url) else { return nil }
-        let configuration = URLSessionConfiguration.ephemeral
-        configuration.timeoutIntervalForResource = 10
-        let download = ArtworkDownload()
-        let session = URLSession(configuration: configuration, delegate: download, delegateQueue: nil)
-        session.dataTask(with: url).resume()
-        session.finishTasksAndInvalidate()
-        download.done.wait()
-        return download.succeeded ? download.data : nil
-    }
-
-    private static func isAllowed(_ url: URL?) -> Bool { url?.scheme?.lowercased() == "https" }
-
-    func urlSession(_ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse,
-                    newRequest request: URLRequest, completionHandler: @escaping (URLRequest?) -> Void) {
-        completionHandler(Self.isAllowed(request.url) ? request : nil)
-    }
-
-    func urlSession(_ session: URLSession, dataTask: URLSessionDataTask, didReceive response: URLResponse,
-                    completionHandler: @escaping (URLSession.ResponseDisposition) -> Void) {
-        let ok = (response as? HTTPURLResponse)?.statusCode == 200 && response.expectedContentLength <= Self.maxBytes
-        completionHandler(ok ? .allow : .cancel)
-    }
-
-    func urlSession(_ session: URLSession, dataTask: URLSessionDataTask, didReceive chunk: Data) {
-        data.append(chunk)
-        if data.count > Self.maxBytes { dataTask.cancel() }
-    }
-
-    func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) {
-        succeeded = error == nil && data.count <= Self.maxBytes
-        done.signal()
     }
 }
