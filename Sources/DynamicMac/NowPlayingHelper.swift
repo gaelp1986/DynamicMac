@@ -19,10 +19,9 @@ final class NowPlayingHelper {
     private var process: Process?
     private var input: FileHandle?
     private var failures = 0
+    private var isUnavailable = false
     private var startedAt = Date()
     private var stopped = false
-    /// Only touched on the pipe's reading queue.
-    private var buffer = Data()
 
     private var library: URL? {
         Bundle.main.privateFrameworksURL?.appendingPathComponent("DynamicMacNowPlaying.dylib")
@@ -66,10 +65,12 @@ final class NowPlayingHelper {
         process.standardOutput = output
         process.standardInput = commands
         process.standardError = FileHandle.nullDevice
+        // One reader per run, so a line cut off by a crash is never glued to the next run's first line.
+        let reader = LineReader()
         output.fileHandleForReading.readabilityHandler = { [weak self] handle in
             let chunk = handle.availableData
             guard !chunk.isEmpty else { handle.readabilityHandler = nil; return }
-            self?.received(chunk)
+            for line in reader.lines(adding: chunk) { self?.received(line) }
         }
         process.terminationHandler = { [weak self] ended in
             DispatchQueue.main.async { self?.ended(ended) }
@@ -86,25 +87,21 @@ final class NowPlayingHelper {
         startedAt = Date()
     }
 
-    /// Splits the stream into lines and decodes them off the main thread, since artwork lines are large.
-    private func received(_ chunk: Data) {
-        buffer.append(chunk)
-        while let newline = buffer.firstIndex(of: UInt8(ascii: "\n")) {
-            let line = buffer[buffer.startIndex..<newline]
-            buffer.removeSubrange(buffer.startIndex...newline)
-            guard let message = try? JSONSerialization.jsonObject(with: line) as? [String: Any] else { continue }
-            DispatchQueue.main.async { [weak self] in
-                guard let self else { return }
-                if let error = message["error"] as? String {
-                    NSLog("DynamicMac: now playing helper: %@", error)
-                    return
-                }
-                if self.failures > 0 {
-                    self.failures = 0
-                    self.onAvailabilityChange?(true)
-                }
-                self.onMessage?(message)
+    /// Decodes off the main thread, since artwork lines are large.
+    private func received(_ line: Data) {
+        guard let message = try? JSONSerialization.jsonObject(with: line) as? [String: Any] else { return }
+        DispatchQueue.main.async { [weak self] in
+            guard let self else { return }
+            if let error = message["error"] as? String {
+                NSLog("DynamicMac: now playing helper: %@", error)
+                return
             }
+            // `failures` is left alone: the helper always says something at startup, even one about to crash again.
+            if self.isUnavailable {
+                self.isUnavailable = false
+                self.onAvailabilityChange?(true)
+            }
+            self.onMessage?(message)
         }
     }
 
@@ -122,8 +119,35 @@ final class NowPlayingHelper {
     /// Waits longer after each quick failure, so a broken helper can't spin.
     private func retryLater() {
         failures += 1
-        if failures == 3 { onAvailabilityChange?(false) }
+        if failures >= 3, !isUnavailable {
+            isUnavailable = true
+            onAvailabilityChange?(false)
+        }
         let delay = min(300, pow(2, Double(failures - 1)))
         DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in self?.launch() }
+    }
+}
+
+/// Splits the helper's output into lines. Only used on the pipe's reading queue.
+private final class LineReader {
+    /// Well above the largest line the helper sends (a 16 MB cover in base64), so only a broken stream hits it.
+    private static let maxLine = 24_000_000
+    private var pending = Data()
+
+    func lines(adding chunk: Data) -> [Data] {
+        // Only the new bytes can hold a newline, so a big artwork line is not rescanned with every chunk.
+        var scanFrom = pending.endIndex
+        pending.append(chunk)
+        var lines: [Data] = []
+        var start = pending.startIndex
+        while let newline = pending[scanFrom...].firstIndex(of: UInt8(ascii: "\n")) {
+            lines.append(Data(pending[start..<newline]))
+            start = newline + 1
+            scanFrom = start
+        }
+        pending.removeSubrange(pending.startIndex..<start)
+        // Drop a runaway line; its tail then fails to parse and is skipped.
+        if pending.count > Self.maxLine { pending = Data() }
+        return lines
     }
 }

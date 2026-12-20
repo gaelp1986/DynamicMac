@@ -15,13 +15,15 @@ struct SourceApp: Equatable {
     static func resolve(bundleID: String, pid: pid_t) -> SourceApp {
         let running = pid > 0 ? NSRunningApplication(processIdentifier: pid) : nil
         let id = bundleID.isEmpty ? running?.bundleIdentifier ?? "" : bundleID
-        if let app = known[id] { return app }
+        // Players without a bundle ID are told apart by process, so they are cached too.
+        let key = id.isEmpty ? "pid:\(pid)" : id
+        if let app = known[key] { return app }
         let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: id) ?? running?.bundleURL
         let name = NSRunningApplication.runningApplications(withBundleIdentifier: id).first?.localizedName
             ?? url.map { FileManager.default.displayName(atPath: $0.path).replacingOccurrences(of: ".app", with: "") }
             ?? running?.localizedName ?? "the player"
         let app = SourceApp(bundleID: id, name: name, icon: url.map { NSWorkspace.shared.icon(forFile: $0.path) })
-        if !id.isEmpty { known[id] = app }
+        known[key] = app
         return app
     }
 }
