@@ -23,7 +23,7 @@ Needs macOS 14 or later and Apple's command line tools (`xcode-select --install`
 
 For everyday use, run `./build.sh --install` instead. It copies the app to `/Applications`, where macOS stops other apps from changing what is inside it.
 
-Hover over the notch to open it. Quit and Launch at Login are in the capsule icon in the menu bar. The only permission is calendar access, asked for at first launch; if you decline, the island links to the right pane in System Settings.
+Hover over the notch to open it. The capsule icon in the menu bar has Settings (⌘,) and Quit. In Settings you can turn each part of the island on or off, pick the display, and turn on Launch at Login. Hiding a part also stops the work behind it: with Music off the Now Playing helper isn't running, and with Calendar off nothing is read. The only permission is calendar access, asked for at first launch; if you decline, the island links to the right pane in System Settings.
 
 ### How Now Playing works
 
@@ -31,14 +31,14 @@ Since macOS 15.4, apps can no longer read what's playing from the private MediaR
 
 ### How Claude Code activity works
 
-Turn it on with **Show Claude Code Activity** in the menu bar icon. That adds a hook to `~/.claude/settings.json` (a backup is saved next to it as `settings.json.dynamicmac-backup`), and turning it off takes the hook out again. On each Claude Code event the hook writes a few lines to `~/Library/Application Support/DynamicMac/claude/` and pings DynamicMac. It takes about 10 ms. While a session works, DynamicMac watches its transcript to count tokens, and it does nothing at all between events. Nothing leaves your Mac.
+Turn it on with **Claude Code activity** in Settings. That adds a hook to `~/.claude/settings.json` (a backup is saved next to it as `settings.json.dynamicmac-backup`), and turning it off takes the hook out again. On each Claude Code event the hook writes a few lines to `~/Library/Application Support/DynamicMac/claude/` and pings DynamicMac. It takes about 10 ms. While a session works, DynamicMac watches its transcript to count tokens, and it does nothing at all between events. Nothing leaves your Mac.
 
 ## Code
 
 Everything is in `Sources/DynamicMac`:
 
 - `IslandController.swift`: window position, hover, click-through
-- `IslandModel.swift`: what is showing, sizes and animations
+- `IslandModel.swift`: what is showing (following the settings), sizes and animations
 - `IslandView.swift`: all the UI
 - `DropViews.swift`: the AirDrop drop zone
 - `Cover.swift`: cover art and its colors
@@ -47,6 +47,8 @@ Everything is in `Sources/DynamicMac`:
 - `DropService.swift`: spots file drags near the notch and hands dropped files to AirDrop
 - `ClaudeService.swift`, `ClaudeViews.swift` and `Helper/claude-hook.sh`: the Claude Code activity
 - `NowPlayingHelper.swift` and `Helper/NowPlaying.m`: the Now Playing helper
+- `Preferences.swift`: every setting, saved in UserDefaults
+- `SettingsWindow.swift` and `SettingsView.swift`: the settings window, made when opened and freed when closed
 
 ## Contributing
 

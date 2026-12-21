@@ -112,16 +112,28 @@ final class MusicService: ObservableObject {
     }()
     private var isDemo = false
 
+    private var observing = false
+
+    /// Also turns Now Playing back on after `stop()`.
     func start() {
-        helper.onMessage = { [weak self] in self?.received($0) }
-        helper.onAvailabilityChange = { [weak self] in self?.isUnavailable = !$0 }
-        helper.start()
-        // Some players vanish without telling Now Playing; ask again when one quits.
-        NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.didTerminateApplicationNotification,
-                                                          object: nil, queue: .main) { [weak self] note in
-            let quit = note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication
-            if let self, let track = self.track, quit?.bundleIdentifier == track.app.bundleID { self.helper.send("refresh") }
+        if !observing {
+            observing = true
+            helper.onMessage = { [weak self] in self?.received($0) }
+            helper.onAvailabilityChange = { [weak self] in self?.isUnavailable = !$0 }
+            // Some players vanish without telling Now Playing; ask again when one quits.
+            NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.didTerminateApplicationNotification,
+                                                              object: nil, queue: .main) { [weak self] note in
+                let quit = note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication
+                if let self, let track = self.track, quit?.bundleIdentifier == track.app.bundleID { self.helper.send("refresh") }
+            }
         }
+        helper.start()
+    }
+
+    /// Music is hidden in Settings: end the helper rather than keep it reading what nobody sees.
+    func stop() {
+        helper.stop()
+        apply(nil)
     }
 
     func playPause() { command("toggle") }
