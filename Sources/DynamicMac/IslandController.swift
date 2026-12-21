@@ -182,7 +182,8 @@ final class IslandController {
     private func expansionChanged(_ expanded: Bool) {
         pointerPoll?.invalidate()
         pointerPoll = nil
-        guard expanded else { return }
+        // A swipe still under way never gets its end once the pointer has left, so drop it here.
+        guard expanded else { return model.swipe.cancel() }
         let timer = Timer(timeInterval: 0.15, repeats: true) { [weak self] _ in self?.pointerMoved() }
         timer.tolerance = 0.05 // Lets macOS group these wake-ups with others.
         RunLoop.main.add(timer, forMode: .common)

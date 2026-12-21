@@ -56,7 +56,8 @@ final class SwipeToSkip: ObservableObject {
         // Mouse wheels have no phases, and momentum comes after the fingers lift: neither may skip.
         guard event.hasPreciseScrollingDeltas, event.momentumPhase.isEmpty else { return }
         if event.phase.contains(.began) {
-            guard startsInRow, Preferences.shared.swipeToSkip else { return }
+            // A new gesture elsewhere also ends any earlier one whose end never came.
+            guard startsInRow, Preferences.shared.swipeToSkip else { return cancel() }
             recognizer.begin()
         }
         guard recognizer.isTracking else { return }
@@ -75,6 +76,12 @@ final class SwipeToSkip: ObservableObject {
             let travel = recognizer.horizontalTravel
             nudge = 12 * travel / (abs(travel) + 40)
         }
+    }
+
+    /// Forgets the gesture under way, for when its end can no longer arrive (the island closed).
+    func cancel() {
+        recognizer.end()
+        settle()
     }
 
     private func skip(_ direction: SwipeRecognizer.Direction) {
