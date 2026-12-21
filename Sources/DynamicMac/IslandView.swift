@@ -61,6 +61,8 @@ struct IslandView: View {
         .frame(width: size.width, height: size.height)
         .clipShape(Rectangle().inset(by: -30))
         .animation(.spring(response: 0.4, dampingFraction: 0.8), value: model.compact)
+        // A row coming or going while open (Claude Code starting, a switch in Settings) resizes smoothly too.
+        .animation(.spring(response: 0.38, dampingFraction: 0.85), value: model.rows)
         .foregroundStyle(.white)
         .environment(\.colorScheme, .dark)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)

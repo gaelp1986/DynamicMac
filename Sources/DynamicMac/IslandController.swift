@@ -80,8 +80,9 @@ final class IslandController {
         } else {
             model.notchSize = CGSize(width: 170, height: max(24, screen.frame.maxY - screen.visibleFrame.maxY))
         }
-        // Room for the tallest open island (with the Claude Code row) plus its shadow.
-        let size = CGSize(width: IslandModel.expandedWidth + 80, height: 300)
+        // Room for the tallest open island (every row showing) plus its shadow, which reaches about 16 pt below.
+        let size = CGSize(width: IslandModel.expandedWidth + 80,
+                          height: IslandModel.tallestHeight(notchHeight: model.notchSize.height) + 34)
         panel.setFrame(NSRect(x: screenFrame.midX - size.width / 2, y: screenFrame.maxY - size.height,
                               width: size.width, height: size.height), display: true)
     }
@@ -143,9 +144,11 @@ final class IslandController {
     }
 
     private func pointerMoved() {
-        // Most mouse movement is nowhere near the notch, so get out early.
+        // Most mouse movement is nowhere near the notch, so get out early, without working out the size.
+        // The headphones popup hangs below the notch, so while it shows the island reaches further down.
+        let below = model.audioDevice.popup == nil ? 0 : AudioDeviceCompact.extraHeight
         if !model.expanded, pendingHover == nil, panel.ignoresMouseEvents, !model.isHeldOpen,
-           NSEvent.mouseLocation.y < screenFrame.maxY - model.notchSize.height - 2 { return }
+           NSEvent.mouseLocation.y < screenFrame.maxY - model.notchSize.height - below - 2 { return }
         let wantsExpanded = checkWantsExpanded()
         guard wantsExpanded != model.expanded else {
             pendingHover?.cancel()

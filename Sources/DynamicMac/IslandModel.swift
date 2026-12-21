@@ -109,6 +109,21 @@ final class IslandModel: ObservableObject {
     /// The divider between two rows, with its padding.
     static let dividerHeight: CGFloat = 13
 
+    /// The open island's height: the header (as tall as the notch), the rows and the room below them.
+    static func expandedHeight(_ rows: [Row], notchHeight: CGFloat) -> CGFloat {
+        let content = rows.reduce(0) { $0 + height(of: $1) } + dividerHeight * CGFloat(max(0, rows.count - 1))
+        // With every row hidden, just the header and a little black.
+        return notchHeight + content + (rows.isEmpty ? 8 : 19)
+    }
+
+    /// The tallest the island can be, with every row showing. The window must have room for it.
+    static func tallestHeight(notchHeight: CGFloat) -> CGFloat {
+        expandedHeight([.music, .claude, .calendar, .timer], notchHeight: notchHeight)
+    }
+
+    /// The AirDrop zone needs this much below the header whatever rows are hidden, or its icon and text are cut off.
+    static let dropZoneHeight: CGFloat = 120
+
     /// Calendar sits below the timer, which the user just set on purpose, and above music,
     /// which can play all day while a meeting alert matters for only a few minutes.
     /// Claude Code comes next: its work is something the user is waiting on, unlike background music.
@@ -128,10 +143,9 @@ final class IslandModel: ObservableObject {
 
     var size: CGSize {
         if expanded {
-            let rows = self.rows
-            let content = rows.reduce(0) { $0 + Self.height(of: $1) } + Self.dividerHeight * CGFloat(max(0, rows.count - 1))
-            // Room below the last row; with every row hidden, just the header and a little black.
-            return CGSize(width: Self.expandedWidth, height: notchSize.height + content + (rows.isEmpty ? 8 : 19))
+            let height = Self.expandedHeight(rows, notchHeight: notchSize.height)
+            return CGSize(width: Self.expandedWidth,
+                          height: dropping ? max(height, notchSize.height + Self.dropZoneHeight) : height)
         }
         let wing: CGFloat = switch compact {
         case .none: 0
