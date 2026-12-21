@@ -18,6 +18,8 @@ For people who don't want to pay for [Canopy](https://getcanopy.pro/) :)
 - **AirPods and headphones:** when Bluetooth headphones connect and become the sound output, the notch shows their icon, name and battery (each bud and the case for AirPods) for a few seconds, and "Disconnected" when they go. No Bluetooth permission needed
 - **Claude Code:** while Claude Code works, the elapsed time beside the notch, plus the project, the tool it is running and a live token count in the open island. A hand shows when it needs your OK, and a check when it is done
 
+Focus modes are not shown: macOS gives other apps no public way to tell which Focus is on.
+
 Macs without a notch have not been tested on real setups yet. Reports are welcome.
 
 ## Build and run
@@ -28,7 +30,15 @@ Needs macOS 14 or later and Apple's command line tools (`xcode-select --install`
 
 For everyday use, run `./build.sh --install` instead. It copies the app to `/Applications`, where macOS stops other apps from changing what is inside it.
 
-Hover over the notch to open it. The capsule icon in the menu bar has Settings (⌘,) and Quit. In Settings you can turn each part of the island on or off, pick the display, and turn on Launch at Login. Hiding a part also stops the work behind it: with Music off the Now Playing helper isn't running, and with Calendar off nothing is read. The only permission is calendar access, asked for at first launch; if you decline, the island links to the right pane in System Settings. Location access is asked for only if you turn on weather.
+Hover over the notch to open it. The capsule icon in the menu bar has Settings (⌘,) and Quit. In Settings you can:
+
+- show or hide music and videos, the calendar, the timer, the battery, Claude Code, AirDrop and the headphones popup
+- turn on lyrics and weather (both off at first, since they ask a web service) and pick Celsius or Fahrenheit
+- turn haptics and swipe to skip on or off
+- pick the display: the one with the notch, or the one with the menu bar
+- turn on Launch at Login, and add or remove the Claude Code hook
+
+Changes apply at once. Hiding a part also stops the work behind it: with Music off the Now Playing helper isn't running, with Calendar off nothing is read, and with Claude Code off its sessions aren't followed. The only permission is calendar access, asked for at first launch; if you decline, the island links to the right pane in System Settings. Location access is asked for only if you turn on weather.
 
 ### How Now Playing works
 
@@ -36,7 +46,7 @@ Since macOS 15.4, apps can no longer read what's playing from the private MediaR
 
 ### How Claude Code activity works
 
-Turn it on with **Claude Code activity** in Settings. That adds a hook to `~/.claude/settings.json` (a backup is saved next to it as `settings.json.dynamicmac-backup`), and turning it off takes the hook out again. On each Claude Code event the hook writes a few lines to `~/Library/Application Support/DynamicMac/claude/` and pings DynamicMac. It takes about 10 ms. While a session works, DynamicMac watches its transcript to count tokens, and it does nothing at all between events. Nothing leaves your Mac.
+Turn it on with **Claude Code activity** in Settings (the **Claude Code** switch under Island only shows or hides the row). That adds a hook to `~/.claude/settings.json` (a backup is saved next to it as `settings.json.dynamicmac-backup`), and turning it off takes the hook out again. On each Claude Code event the hook writes a few lines to `~/Library/Application Support/DynamicMac/claude/` and pings DynamicMac. It takes about 10 ms. While a session works, DynamicMac watches its transcript to count tokens, and it does nothing at all between events. Nothing leaves your Mac.
 
 ## Code
 

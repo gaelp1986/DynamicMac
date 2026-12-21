@@ -63,19 +63,15 @@ struct SettingsView: View {
                     Text("Drag files onto the notch to send them")
                 }
                 Toggle(isOn: $prefs.airPods) {
-                    Text("AirPods popup")
-                    Text("Shows battery levels when AirPods connect")
-                }
-                Toggle(isOn: $prefs.focus) {
-                    Text("Focus")
-                    Text("Shows when a Focus turns on or off")
+                    Text("AirPods and headphones")
+                    Text("Shows the name and battery when Bluetooth headphones connect")
                 }
             }
 
             Section {
                 Toggle(isOn: $prefs.lyrics) {
                     Text("Lyrics")
-                    Text("Sends the song title and artist to LRCLIB (lrclib.net)")
+                    Text("Sends the song's title, artist, album and length to LRCLIB (lrclib.net)")
                 }
                 Toggle(isOn: $prefs.weather) {
                     Text("Weather")
