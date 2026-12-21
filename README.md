@@ -7,6 +7,9 @@ For people who don't want to pay for [Canopy](https://getcanopy.pro/) :)
 *Not affiliated with Canopy.*
 
 - **Now Playing:** whatever Control Center shows, from Music and Spotify to videos in Safari, Chrome, Arc or Firefox: cover art, play/pause/skip and a draggable progress bar, with bars colored from the cover
+- **Lyrics (off by default):** the line being sung, in place of the artist in the open island, timed to the song. Turning it on sends the song's title, artist, album and length to [LRCLIB](https://lrclib.net), a free lyrics database, once per song and only while the island is open and the song plays. Ads and live streams are never looked up
+- **Swipe to skip:** a two-finger sideways swipe on the trackpad over the open music row goes to the next or previous track
+- **Haptics:** a light trackpad tap on play, pause, skip, when the timer ends and when the island opens. Both this and swipe to skip can be turned off
 - **Timer:** presets from 1 to 60 minutes, with the countdown beside the notch
 - **Battery:** percentage, plus an alert when you connect or disconnect the charger
 - **Calendar:** your next event with its time and a Join button for Zoom, Meet, Teams and FaceTime links, plus "in 5m" beside the notch shortly before it starts
@@ -42,6 +45,9 @@ Everything is in `Sources/DynamicMac`:
 - `IslandView.swift`: all the UI
 - `DropViews.swift`: the AirDrop drop zone
 - `Cover.swift`: cover art and its colors
+- `LyricsService.swift`, `LRC.swift` and `LyricsView.swift`: synced lyrics. The service asks LRCLIB over https with no cookies or cache, caps the answer's size and keeps results in memory; it sets one timer for the next line and stops while the island is closed
+- `SwipeToSkip.swift`: tells sideways trackpad swipes from scrolling, one skip per swipe
+- `Haptics.swift`: the trackpad taps, if turned on
 - `CalendarViews.swift`: the calendar row and its closed "in 5m" state
 - `MusicService`, `CountdownService`, `BatteryService`, `CalendarService`: data sources. None of them poll: they wait for system notifications, and the calendar sets one timer for the next start or end
 - `DropService.swift`: spots file drags near the notch and hands dropped files to AirDrop
@@ -52,7 +58,7 @@ Everything is in `Sources/DynamicMac`:
 
 Issues and pull requests are welcome. To work on the UI with sample content, quit the running copy first:
 
-    DYNAMICMAC_DEMO=expanded build/DynamicMac.app/Contents/MacOS/DynamicMac   # or =compact, =drop
+    DYNAMICMAC_DEMO=expanded build/DynamicMac.app/Contents/MacOS/DynamicMac   # or =compact, =drop, =lyrics
 
 SwiftUI's `@State` needs a plugin that the command line tools may lack, so shared state lives in the services to keep the project building without Xcode.
 

@@ -18,21 +18,26 @@ final class IslandModel: ObservableObject {
     let calendar = CalendarService()
     let claude = ClaudeService()
     let drop = DropService()
+    let lyrics = LyricsService()
+    let swipe = SwipeToSkip()
 
     private var powerChangeHide: DispatchWorkItem?
     private var heldOpenUntil = Date.distantPast
     private var subscriptions: Set<AnyCancellable> = []
 
-    /// DYNAMICMAC_DEMO=expanded|compact|drop shows sample content, for working on the UI.
+    /// DYNAMICMAC_DEMO=expanded|compact|drop|lyrics shows sample content, for working on the UI.
     private let demo = ProcessInfo.processInfo.environment["DYNAMICMAC_DEMO"]
 
     init() {
         countdown.onFinish = { [weak self] in
             NSSound(named: "Glass")?.play()
+            Haptics.tap()
             self?.holdOpen(for: 6)
         }
         battery.onPowerSourceChange = { [weak self] in self?.flashPowerChange() }
         calendar.onEventStart = { [weak self] in self?.holdOpen(for: 6) }
+        lyrics.start(music: music, expanded: $expanded.eraseToAnyPublisher())
+        swipe.onSkip = { [weak self] in $0 == .next ? self?.music.next() : self?.music.previous() }
         // `size` depends on these, so views observing the model must refresh with them.
         Publishers.Merge4(music.objectWillChange, countdown.objectWillChange, calendar.objectWillChange,
                           claude.objectWillChange)
@@ -43,7 +48,8 @@ final class IslandModel: ObservableObject {
             music.showDemo()
             calendar.showDemo()
             claude.showDemo()
-            if demo == "expanded" || demo == "drop" { holdOpen(for: .infinity) }
+            if demo == "lyrics", let track = music.track { lyrics.showDemo(for: track) }
+            if demo == "expanded" || demo == "drop" || demo == "lyrics" { holdOpen(for: .infinity) }
             if demo == "drop" { setDropping(true) }
         } else {
             music.start()

@@ -124,9 +124,9 @@ final class MusicService: ObservableObject {
         }
     }
 
-    func playPause() { command("toggle") }
-    func next() { command("next") }
-    func previous() { command("previous") }
+    func playPause() { Haptics.tap(); command("toggle") }
+    func next() { Haptics.tap(); command("next") }
+    func previous() { Haptics.tap(); command("previous") }
 
     func finishScrub() {
         guard let fraction = scrub else { return }
