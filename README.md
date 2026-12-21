@@ -11,6 +11,7 @@ For people who don't want to pay for [Canopy](https://getcanopy.pro/) :)
 - **Battery:** percentage, plus an alert when you connect or disconnect the charger
 - **Calendar:** your next event with its time and a Join button for Zoom, Meet, Teams and FaceTime links, plus "in 5m" beside the notch shortly before it starts
 - **AirDrop:** drag files onto the notch and drop them to open the AirDrop picker
+- **AirPods and headphones:** when Bluetooth headphones connect and become the sound output, the notch shows their icon, name and battery (each bud and the case for AirPods) for a few seconds, and "Disconnected" when they go. No Bluetooth permission needed
 - **Claude Code:** while Claude Code works, the elapsed time beside the notch, plus the project, the tool it is running and a live token count in the open island. A hand shows when it needs your OK, and a check when it is done
 
 Macs without a notch have not been tested on real setups yet. Reports are welcome.
@@ -43,7 +44,8 @@ Everything is in `Sources/DynamicMac`:
 - `DropViews.swift`: the AirDrop drop zone
 - `Cover.swift`: cover art and its colors
 - `CalendarViews.swift`: the calendar row and its closed "in 5m" state
-- `MusicService`, `CountdownService`, `BatteryService`, `CalendarService`: data sources. None of them poll: they wait for system notifications, and the calendar sets one timer for the next start or end
+- `AudioDeviceService.swift`, `AudioDeviceViews.swift`: the headphones popup. CoreAudio says when the output changes, and battery levels come from the same power-source list as the Mac's battery, so neither needs a permission
+- `MusicService`, `CountdownService`, `BatteryService`, `CalendarService`, `AudioDeviceService`: data sources. None of them poll: they wait for system notifications, and the calendar sets one timer for the next start or end
 - `DropService.swift`: spots file drags near the notch and hands dropped files to AirDrop
 - `ClaudeService.swift`, `ClaudeViews.swift` and `Helper/claude-hook.sh`: the Claude Code activity
 - `NowPlayingHelper.swift` and `Helper/NowPlaying.m`: the Now Playing helper
@@ -52,7 +54,7 @@ Everything is in `Sources/DynamicMac`:
 
 Issues and pull requests are welcome. To work on the UI with sample content, quit the running copy first:
 
-    DYNAMICMAC_DEMO=expanded build/DynamicMac.app/Contents/MacOS/DynamicMac   # or =compact, =drop
+    DYNAMICMAC_DEMO=expanded build/DynamicMac.app/Contents/MacOS/DynamicMac   # or =compact, =drop, =airpods
 
 SwiftUI's `@State` needs a plugin that the command line tools may lack, so shared state lives in the services to keep the project building without Xcode.
 
