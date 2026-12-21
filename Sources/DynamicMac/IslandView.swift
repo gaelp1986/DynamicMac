@@ -102,6 +102,7 @@ struct IslandView: View {
         VStack(spacing: 0) {
             HStack {
                 Text(Date(), format: .dateTime.weekday(.abbreviated).day().month(.abbreviated))
+                WeatherGlance(weather: model.weather)
                 Spacer()
                 if let percent = battery.percent {
                     Text("\(percent)%")

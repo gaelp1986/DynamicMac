@@ -18,6 +18,7 @@ final class IslandModel: ObservableObject {
     let calendar = CalendarService()
     let claude = ClaudeService()
     let drop = DropService()
+    let weather = WeatherService()
 
     private var powerChangeHide: DispatchWorkItem?
     private var heldOpenUntil = Date.distantPast
@@ -43,12 +44,14 @@ final class IslandModel: ObservableObject {
             music.showDemo()
             calendar.showDemo()
             claude.showDemo()
+            weather.showDemo()
             if demo == "expanded" || demo == "drop" { holdOpen(for: .infinity) }
             if demo == "drop" { setDropping(true) }
         } else {
             music.start()
             calendar.start()
             claude.start()
+            weather.start()
         }
     }
 
@@ -85,7 +88,7 @@ final class IslandModel: ObservableObject {
     func setExpanded(_ value: Bool) {
         if value {
             music.refreshIfStale()
-            if demo == nil { calendar.recheckAccess() }
+            if demo == nil { calendar.recheckAccess(); weather.refreshIfStale() }
         }
         withAnimation(value ? .spring(response: 0.38, dampingFraction: 0.74)
                             : .spring(response: 0.34, dampingFraction: 0.9)) {

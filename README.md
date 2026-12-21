@@ -11,6 +11,7 @@ For people who don't want to pay for [Canopy](https://getcanopy.pro/) :)
 - **Battery:** percentage, plus an alert when you connect or disconnect the charger
 - **Calendar:** your next event with its time and a Join button for Zoom, Meet, Teams and FaceTime links, plus "in 5m" beside the notch shortly before it starts
 - **AirDrop:** drag files onto the notch and drop them to open the AirDrop picker
+- **Weather (off by default):** the sky and temperature next to the date in the open island, with the day's high and low on hover. When you turn it on, macOS asks for location access; DynamicMac rounds your location to about 10 km (one decimal of latitude and longitude) and sends only that to [Open-Meteo](https://open-meteo.com/), a free service with no account, about every 30 minutes while the Mac is awake. Nothing else is sent and the location is never saved
 - **Claude Code:** while Claude Code works, the elapsed time beside the notch, plus the project, the tool it is running and a live token count in the open island. A hand shows when it needs your OK, and a check when it is done
 
 Macs without a notch have not been tested on real setups yet. Reports are welcome.
@@ -23,7 +24,7 @@ Needs macOS 14 or later and Apple's command line tools (`xcode-select --install`
 
 For everyday use, run `./build.sh --install` instead. It copies the app to `/Applications`, where macOS stops other apps from changing what is inside it.
 
-Hover over the notch to open it. Quit and Launch at Login are in the capsule icon in the menu bar. The only permission is calendar access, asked for at first launch; if you decline, the island links to the right pane in System Settings.
+Hover over the notch to open it. Quit and Launch at Login are in the capsule icon in the menu bar. The only permission asked for at first launch is calendar access; if you decline, the island links to the right pane in System Settings. Location access is asked for only if you turn on weather.
 
 ### How Now Playing works
 
@@ -43,6 +44,7 @@ Everything is in `Sources/DynamicMac`:
 - `DropViews.swift`: the AirDrop drop zone
 - `Cover.swift`: cover art and its colors
 - `CalendarViews.swift`: the calendar row and its closed "in 5m" state
+- `WeatherService.swift`, `WeatherViews.swift`: the opt-in weather: one rough location fix and one Open-Meteo request every 30 minutes, on a timer with minutes of slack, skipped while the Mac or its displays sleep
 - `MusicService`, `CountdownService`, `BatteryService`, `CalendarService`: data sources. None of them poll: they wait for system notifications, and the calendar sets one timer for the next start or end
 - `DropService.swift`: spots file drags near the notch and hands dropped files to AirDrop
 - `ClaudeService.swift`, `ClaudeViews.swift` and `Helper/claude-hook.sh`: the Claude Code activity
