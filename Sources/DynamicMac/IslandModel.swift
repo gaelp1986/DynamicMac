@@ -28,7 +28,7 @@ final class IslandModel: ObservableObject {
     private var heldOpenUntil = Date.distantPast
     private var subscriptions: Set<AnyCancellable> = []
 
-    /// DYNAMICMAC_DEMO=expanded|compact|drop|lyrics shows sample content, for working on the UI.
+    /// DYNAMICMAC_DEMO=expanded|compact|drop|lyrics|airpods shows sample content, for working on the UI.
     private let demo = ProcessInfo.processInfo.environment["DYNAMICMAC_DEMO"]
 
     init() {
@@ -39,7 +39,8 @@ final class IslandModel: ObservableObject {
         }
         battery.onPowerSourceChange = { [weak self] in if self?.prefs.showBattery == true { self?.flashPowerChange() } }
         calendar.onEventStart = { [weak self] in self?.holdOpen(for: 6) }
-        lyrics.start(music: music, expanded: $expanded.eraseToAnyPublisher())
+        // Other demos leave lyrics out: their sample song must never be looked up on LRCLIB.
+        if demo == nil || demo == "lyrics" { lyrics.start(music: music, expanded: $expanded.eraseToAnyPublisher()) }
         swipe.onSkip = { [weak self] in $0 == .next ? self?.music.next() : self?.music.previous() }
         // `size` depends on these, so views observing the model must refresh with them.
         Publishers.Merge5(music.objectWillChange, countdown.objectWillChange, calendar.objectWillChange,
