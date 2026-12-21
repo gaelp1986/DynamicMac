@@ -148,9 +148,10 @@ struct IslandView: View {
                 }
                     .buttonStyle(IslandButtonStyle())
                     .help("Open \(track.app.name)")
+                    .modifier(SwipeNudge(swipe: model.swipe))
                 VStack(alignment: .leading, spacing: 3) {
                     Text(track.title).font(.system(size: 14, weight: .semibold)).lineLimit(1)
-                    Text(track.artist).font(.system(size: 12)).foregroundStyle(.white.opacity(0.6)).lineLimit(1)
+                    ArtistOrLyric(artist: track.artist, lyrics: model.lyrics)
                     ProgressRow(track: track, music: music)
                 }
                 HStack(spacing: 12) {

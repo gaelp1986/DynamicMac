@@ -58,6 +58,10 @@ final class IslandController {
         if let m = NSEvent.addLocalMonitorForEvents(matching: mask, handler: { [weak self] e in self?.mouseEvent(e); return e }) {
             monitors.append(m)
         }
+        // Two-finger swipes over the music row. The panel only gets these while the pointer is over it.
+        if let m = NSEvent.addLocalMonitorForEvents(matching: .scrollWheel, handler: { [weak self] e in self?.scrolled(e); return e }) {
+            monitors.append(m)
+        }
 
         model.$expanded.removeDuplicates().sink { [weak self] in self?.expansionChanged($0) }.store(in: &subscriptions)
         Preferences.shared.$display.removeDuplicates().dropFirst()
@@ -121,7 +125,7 @@ final class IslandController {
         pendingDropEnd?.cancel()
         pendingDropEnd = nil
         panel.ignoresMouseEvents = false
-        haptic()
+        Haptics.tap(.alignment)
         model.setDropping(true)
     }
 
@@ -154,15 +158,21 @@ final class IslandController {
             self.pendingHover = nil
             // The pointer may have left, or an alert opened, without another mouse event.
             guard self.checkWantsExpanded() == wantsExpanded else { return }
-            if wantsExpanded { haptic() }
+            if wantsExpanded { Haptics.tap(.alignment) }
             self.model.setExpanded(wantsExpanded)
         }
         pendingHover = work
         DispatchQueue.main.asyncAfter(deadline: .now() + (wantsExpanded ? 0.1 : 0.25), execute: work)
     }
 
-    private func haptic() {
-        if Preferences.shared.haptics { NSHapticFeedbackManager.defaultPerformer.perform(.alignment, performanceTime: .now) }
+    private func scrolled(_ event: NSEvent) {
+        // The music row sits right under the header, which is as tall as the notch.
+        let top = screenFrame.maxY - model.notchSize.height
+        let row = NSRect(x: screenFrame.midX - IslandModel.expandedWidth / 2, y: top - 76,
+                         width: IslandModel.expandedWidth, height: 76)
+        // The music row is the first row whenever it is shown.
+        let canSkip = model.expanded && !model.dropping && model.prefs.showMusic && model.music.track != nil
+        model.swipe.handle(event, startsInRow: canSkip && row.contains(NSEvent.mouseLocation))
     }
 
     /// While open, poll too: a still pointer sends no events, and the panel may auto-close.
