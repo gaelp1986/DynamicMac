@@ -19,6 +19,7 @@ For people who don't want to pay for [Canopy](https://getcanopy.pro/) :)
 - **Weather (off by default):** the sky and temperature next to the date in the open island, with the day's high and low on hover. When you turn it on, macOS asks for location access; DynamicMac rounds your location to about 10 km (one decimal of latitude and longitude) and sends only that to [Open-Meteo](https://open-meteo.com/), a free service with no account, about every 30 minutes while the Mac is awake. Nothing else is sent and the location is never saved
 - **AirPods and headphones:** when Bluetooth headphones connect and become the sound output, the notch shows their icon, name and battery (each bud and the case for AirPods) for a few seconds, and "Disconnected" when they go. No Bluetooth permission needed
 - **Claude Code:** while Claude Code works, the elapsed time beside the notch, plus the project, the tool it is running and a live token count in the open island. A hand shows when it needs your OK, and a check when it is done
+- **Black or Liquid Glass:** the open island can be black or Liquid Glass. A slider runs from frosted, through clear glass, to see-through, where the screen behind stays readable with only a light tint. Closed, the island stays black to blend with the notch
 
 Focus modes are not shown: macOS gives other apps no public way to tell which Focus is on.
 
@@ -32,10 +33,11 @@ Needs macOS 14 or later and Apple's command line tools (`xcode-select --install`
 
 For everyday use, run `./build.sh --install` instead. It copies the app to `/Applications`, where macOS stops other apps from changing what is inside it.
 
-Hover over the notch to open it. The capsule icon in the menu bar has Settings (⌘,) and Quit. In Settings you can:
+Hover over the notch to open it. The notch icon in the menu bar has Settings (⌘,) and Quit. In Settings you can:
 
 - show or hide music and videos, the calendar, the timer, the battery, Claude Code, AirDrop and the headphones popup
 - turn on lyrics and weather (both off at first, since they ask a web service) and pick Celsius or Fahrenheit
+- pick a black or Liquid Glass island, and set how clear the glass is
 - turn haptics and swipe to skip on or off
 - pick the display: the one with the notch, or the one with the menu bar
 - turn on Launch at Login, and add or remove the Claude Code hook
@@ -56,7 +58,7 @@ Everything is in `Sources/DynamicMac`:
 
 - `IslandController.swift`: window position, hover, click-through
 - `IslandModel.swift`: what is showing (following the settings), sizes and animations
-- `IslandView.swift`: all the UI
+- `IslandView.swift`: all the UI, including the black or glass background. Glass is drawn only while the island is open
 - `DropViews.swift`: the AirDrop drop zone
 - `Cover.swift`: cover art and its colors
 - `LyricsService.swift`, `LRC.swift` and `LyricsView.swift`: synced lyrics. The service asks LRCLIB over https with no cookies or cache, caps the answer's size and keeps results in memory; it sets one timer for the next line and stops while the island is closed
@@ -71,6 +73,7 @@ Everything is in `Sources/DynamicMac`:
 - `NowPlayingHelper.swift` and `Helper/NowPlaying.m`: the Now Playing helper
 - `Preferences.swift`: every setting, saved in UserDefaults
 - `SettingsWindow.swift` and `SettingsView.swift`: the settings window, made when opened and freed when closed
+- `Helper/make-icon.swift`: draws the app icon (`swift Helper/make-icon.swift` writes `Resources/AppIcon.icns`)
 
 ## Contributing
 
