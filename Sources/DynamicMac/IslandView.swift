@@ -45,14 +45,26 @@ struct IslandBackground: View {
         .animation(.easeInOut(duration: 0.25), value: showGlass)
     }
 
-    /// A dark tint over the glass keeps white text readable; the slider sets how much.
+    /// The frosted half of the slider uses Apple's regular glass under a dark tint that fades out;
+    /// the clear half switches to Apple's clear glass, which barely blurs, and fades its tint to almost nothing.
     @ViewBuilder private var glassLayer: some View {
-        let tint = Color.black.opacity(0.06 + (1 - transparency) * 0.74)
+        let t = min(max(transparency, 0), 1)
+        let clear = t >= 0.5
+        let tint = Color.black.opacity(clear ? 0.22 - (t - 0.5) * 2 * 0.17 : 0.8 - t * 2 * 0.55)
+        // A thin lit edge, so clear glass still reads as a surface.
+        let rim = shape.stroke(LinearGradient(colors: [.white.opacity(0.45), .white.opacity(0.12)],
+                                              startPoint: .top, endPoint: .bottom), lineWidth: 1)
         if #available(macOS 26, *) {
-            shape.fill(tint).glassEffect(.regular, in: shape)
+            shape.fill(tint).glassEffect(clear ? .clear : .regular, in: shape).overlay(rim)
         } else {
-            shape.fill(.ultraThinMaterial).overlay(shape.fill(tint))
+            shape.fill(clear ? .ultraThinMaterial : .regularMaterial).overlay(shape.fill(tint)).overlay(rim)
         }
+    }
+
+    /// Clear glass lets bright windows show through, so text gets a soft shadow as the tint fades.
+    static func textShadow(glass: Bool, expanded: Bool, transparency: Double) -> Double {
+        guard glass, expanded else { return 0 }
+        return min(max((transparency - 0.4) * 0.9, 0), 0.5)
     }
 }
 
@@ -87,6 +99,9 @@ struct IslandView: View {
                 }
             }
             .frame(width: size.width, height: size.height, alignment: .top)
+            .shadow(color: .black.opacity(IslandBackground.textShadow(glass: model.prefs.islandStyle == "glass", expanded: model.expanded,
+                                                                     transparency: model.prefs.glassTransparency)),
+                    radius: 2, y: 0.5)
             .clipShape(shape) // Nothing may show outside the black while it shrinks.
         }
         .frame(width: size.width, height: size.height)
