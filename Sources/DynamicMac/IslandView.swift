@@ -400,7 +400,13 @@ struct ProgressRow: View {
 }
 
 private func clock(_ seconds: TimeInterval) -> String {
-    let s = Int(seconds)
+    let s = wholeSeconds(seconds)
     return s >= 3600 ? String(format: "%d:%02d:%02d", s / 3600, s / 60 % 60, s % 60)
                      : String(format: "%d:%02d", s / 60, s % 60)
+}
+
+/// For showing a duration: Int() traps on NaN, infinity and anything past Int's range, and players,
+/// web pages and the Claude Code state files can all send odd numbers. Capped just under 1000 hours.
+func wholeSeconds(_ seconds: TimeInterval) -> Int {
+    seconds.isFinite ? Int(min(max(0, seconds), 3_599_999)) : 0
 }

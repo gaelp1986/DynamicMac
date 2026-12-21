@@ -89,9 +89,12 @@ final class ClaudeService: ObservableObject {
             guard text != lastState[id] else { continue }
             lastState[id] = text
             let f = text.components(separatedBy: "\n")
-            guard f.count >= 6, let seconds = TimeInterval(f[1]) else { continue }
+            // TimeInterval() also reads "nan", "inf" and "1e300", and such a time would break every duration shown.
+            guard f.count >= 6, let seconds = TimeInterval(f[1]), seconds.isFinite else { continue }
             let time = Date(timeIntervalSince1970: seconds)
-            if Date().timeIntervalSince(time) > 86_400 { try? FileManager.default.removeItem(at: file); continue }
+            let age = Date().timeIntervalSince(time)
+            if age > 86_400 { try? FileManager.default.removeItem(at: file); continue }
+            guard age > -60 else { continue } // The hook writes the current time, so this is not from it.
             events.append(Event(session: id, name: f[0], time: time, project: f[2], transcript: f[3], tool: f[4], kind: f[5]))
         }
         guard !events.isEmpty else { return }
