@@ -106,8 +106,6 @@ struct SettingsView: View {
                     Text("See-through").font(.footnote).foregroundStyle(.secondary)
                 }
                 .disabled(prefs.islandStyle != "glass")
-                Text("Glass shows when the island opens. Closed, it stays black to match the notch.")
-                    .font(.footnote).foregroundStyle(.secondary)
             }
 
             Section("Feel") {

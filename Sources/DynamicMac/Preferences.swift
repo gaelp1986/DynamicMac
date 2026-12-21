@@ -30,7 +30,7 @@ final class Preferences: ObservableObject {
     @Published var display: String { didSet { save(display, "display") } }
 
     // Look.
-    /// "black" or "glass". Glass applies to the open island; closed, it stays black to blend with the notch.
+    /// "black" or "glass". Glass applies whenever the island shows something, open or closed.
     @Published var islandStyle: String { didSet { save(islandStyle, "islandStyle") } }
     /// 0 is frosted and dark, 1 is as clear as the glass gets.
     @Published var glassTransparency: Double { didSet { save(glassTransparency, "glassTransparency") } }

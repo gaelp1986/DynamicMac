@@ -25,15 +25,18 @@ struct NotchShape: Shape {
     }
 }
 
-/// Black, or Liquid Glass when the user picks it. Glass only while open: the closed island must match the black notch.
+/// Black, or Liquid Glass when the user picks it. Glass whenever the island shows something, open or closed.
+/// With nothing to show it stays black: it then sits exactly on the notch, and glass would outline it all the time.
 struct IslandBackground: View {
     let shape: NotchShape
     let expanded: Bool
+    /// Open, or closed with something beside the notch.
+    let showing: Bool
     let glass: Bool
     let transparency: Double
 
     var body: some View {
-        let showGlass = expanded && glass
+        let showGlass = showing && glass
         ZStack {
             shape.fill(.black)
                 .opacity(showGlass ? 0 : 1)
@@ -70,8 +73,8 @@ struct IslandBackground: View {
     }
 
     /// With little tint, bright windows show through, so the island's text gets a shadow to stay readable.
-    static func textShadow(glass: Bool, expanded: Bool, transparency: Double) -> Double {
-        guard glass, expanded else { return 0 }
+    static func textShadow(glass: Bool, showing: Bool, transparency: Double) -> Double {
+        guard glass, showing else { return 0 }
         return min(max((transparency - 0.4) * 1.2, 0), 0.65)
     }
 }
@@ -88,7 +91,7 @@ struct IslandView: View {
         let size = model.size
         let shape = NotchShape(flare: model.expanded ? 12 : 5, radius: model.expanded ? 26 : 10)
         ZStack(alignment: .top) {
-            IslandBackground(shape: shape, expanded: model.expanded,
+            IslandBackground(shape: shape, expanded: model.expanded, showing: model.expanded || model.compact != .none,
                              glass: model.prefs.islandStyle == "glass", transparency: model.prefs.glassTransparency)
             ZStack(alignment: .top) {
                 if model.expanded {
@@ -107,7 +110,8 @@ struct IslandView: View {
                 }
             }
             .frame(width: size.width, height: size.height, alignment: .top)
-            .shadow(color: .black.opacity(IslandBackground.textShadow(glass: model.prefs.islandStyle == "glass", expanded: model.expanded,
+            .shadow(color: .black.opacity(IslandBackground.textShadow(glass: model.prefs.islandStyle == "glass",
+                                                                     showing: model.expanded || model.compact != .none,
                                                                      transparency: model.prefs.glassTransparency)),
                     radius: 2, y: 0.5)
             .clipShape(shape) // Nothing may show outside the black while it shrinks.
