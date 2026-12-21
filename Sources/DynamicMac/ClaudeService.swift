@@ -24,7 +24,8 @@ final class ClaudeService: ObservableObject {
     /// Sessions working or waiting, including the shown one.
     @Published private(set) var activeCount = 0
 
-    static let notification = "local.dynamicmac.claude"
+    /// notify(3) only lets this user post names under "user.uid.<uid>.", so other users can't make us scan.
+    static let notification = "user.uid.\(getuid()).local.dynamicmac.claude"
     /// How long "Done" stays beside the notch.
     static let doneFlash: TimeInterval = 6
     /// A session that stays silent this long has most likely crashed or been closed.
@@ -38,6 +39,7 @@ final class ClaudeService: ObservableObject {
     private var tails: [String: TranscriptTail] = [:]
     private var token: Int32 = NOTIFY_TOKEN_INVALID
     private var scanScheduled = false
+    private var lastScan = Date.distantPast
     private var expiry: Timer?
     private var enabled = false
 
@@ -81,13 +83,16 @@ final class ClaudeService: ObservableObject {
 
     // MARK: State files
 
-    /// A tool call can bring a burst of events; read them once.
+    /// A tool call can bring a burst of events; read them once. At most four scans a second,
+    /// so a flood of notifications can't keep the app busy.
     private func scanSoon() {
         guard !scanScheduled else { return }
         scanScheduled = true
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) { [weak self] in
+        let delay = max(0.1, 0.25 - Date().timeIntervalSince(lastScan))
+        DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in
             guard let self else { return }
             self.scanScheduled = false
+            self.lastScan = Date()
             guard self.enabled else { return }
             let known = self.sessions
             self.queue.async { self.scan(known: known) }
@@ -101,20 +106,22 @@ final class ClaudeService: ObservableObject {
     /// On `queue`.
     private func scan(known: [String: Session]) {
         let files = (try? FileManager.default.contentsOfDirectory(at: Self.stateFolder, includingPropertiesForKeys: nil)) ?? []
+        let states = files.filter { $0.pathExtension == "state" }.prefix(200) // A handful in practice.
+        let ids = Set(states.map { $0.deletingPathExtension().lastPathComponent })
+        lastState = lastState.filter { ids.contains($0.key) }
         var events: [Event] = []
-        for file in files where file.pathExtension == "state" {
+        for file in states {
             let id = file.deletingPathExtension().lastPathComponent
-            // Small by design; anything else in this folder is not ours to read.
-            guard let size = try? file.resourceValues(forKeys: [.fileSizeKey]).fileSize, size < 16_384,
-                  let text = try? String(contentsOf: file, encoding: .utf8) else { continue }
-            guard text != lastState[id] else { continue }
-            lastState[id] = text
+            guard let text = Self.readSmallFile(file.path) else { continue }
             let f = text.components(separatedBy: "\n")
             // TimeInterval() also reads "nan", "inf" and "1e300", and such a time would break every duration shown.
             guard f.count >= 6, let seconds = TimeInterval(f[1]), seconds.isFinite else { continue }
             let time = Date(timeIntervalSince1970: seconds)
             let age = Date().timeIntervalSince(time)
-            if age > 86_400 { try? FileManager.default.removeItem(at: file); continue }
+            // Checked before the repeat test, so a session that never ended is cleared up while the app runs.
+            if age > 86_400 { try? FileManager.default.removeItem(at: file); lastState[id] = nil; continue }
+            guard text != lastState[id] else { continue }
+            lastState[id] = text
             guard age > -60 else { continue } // The hook writes the current time, so this is not from it.
             events.append(Event(session: id, name: f[0], time: time, project: f[2], transcript: f[3], tool: f[4], kind: f[5]))
         }
@@ -123,6 +130,17 @@ final class ClaudeService: ObservableObject {
             guard self.enabled else { return } // Turned off while this was being read.
             events.sorted { $0.time < $1.time }.forEach(self.apply)
         }
+    }
+
+    /// Reads a state file only if it is a small regular file: not a symlink to something big, not a pipe that would block.
+    private static func readSmallFile(_ path: String) -> String? {
+        let fd = open(path, O_RDONLY | O_NOFOLLOW | O_NONBLOCK)
+        guard fd >= 0 else { return nil }
+        let handle = FileHandle(fileDescriptor: fd, closeOnDealloc: true)
+        var info = stat()
+        guard fstat(fd, &info) == 0, info.st_mode & S_IFMT == S_IFREG, info.st_size < 16_384,
+              let data = try? handle.read(upToCount: 16_384) else { return nil }
+        return String(data: data, encoding: .utf8)
     }
 
     private func apply(_ event: Event) {
@@ -175,6 +193,8 @@ final class ClaudeService: ObservableObject {
 
     private func publish() {
         let now = Date()
+        // Sessions that went quiet (Claude Code killed, or its terminal closed) also let go of their transcript.
+        for (id, s) in sessions where now.timeIntervalSince(s.updatedAt) >= Self.staleAfter { unfollow(id, finalRead: false) }
         sessions = sessions.filter { now.timeIntervalSince($0.value.updatedAt) < Self.staleAfter }
         let active = sessions.values.filter { $0.phase != .done }.sorted { $0.updatedAt > $1.updatedAt }
         let justDone = sessions.values.filter {
@@ -210,8 +230,11 @@ final class ClaudeService: ObservableObject {
 
     /// Counts from the end of the transcript as it is now, which is where the turn starts.
     private func follow(_ id: String, transcript: String) {
-        // Transcripts are JSON Lines files; never follow anything else a state file might name.
-        guard transcript.hasSuffix(".jsonl"), transcript.hasPrefix("/") else { return }
+        // Only Claude Code's own transcripts; never anything else a state file might name.
+        let path = (transcript as NSString).standardizingPath
+        let projects = ClaudeHooks.configFolder.appendingPathComponent("projects").path + "/"
+        guard path.hasSuffix(".jsonl"), path.hasPrefix(projects) else { return }
+        let transcript = path
         queue.async { [weak self] in
             guard let self else { return }
             self.tails[id]?.stop()
@@ -273,8 +296,11 @@ private final class TranscriptTail {
     /// Starts watching once the file exists. Safe to call again.
     func watch() {
         guard source == nil else { return }
-        let fd = open(path, O_EVTONLY)
+        // Non-blocking and regular files only: opening a pipe would otherwise hang this queue.
+        let fd = open(path, O_EVTONLY | O_NONBLOCK)
         guard fd >= 0 else { return }
+        var info = stat()
+        guard fstat(fd, &info) == 0, info.st_mode & S_IFMT == S_IFREG else { close(fd); return }
         let source = DispatchSource.makeFileSystemObjectSource(fileDescriptor: fd, eventMask: [.extend, .write], queue: queue)
         source.setEventHandler { [weak self] in self?.readSoon() }
         source.setCancelHandler { close(fd) }
@@ -298,8 +324,11 @@ private final class TranscriptTail {
     }
 
     func read() {
-        guard let handle = FileHandle(forReadingAtPath: path) else { return }
-        defer { try? handle.close() }
+        let fd = open(path, O_RDONLY | O_NONBLOCK)
+        guard fd >= 0 else { return }
+        let handle = FileHandle(fileDescriptor: fd, closeOnDealloc: true)
+        var info = stat()
+        guard fstat(fd, &info) == 0, info.st_mode & S_IFMT == S_IFREG else { return }
         guard (try? handle.seek(toOffset: offset)) != nil,
               let data = try? handle.read(upToCount: 8_000_000), !data.isEmpty else { return }
         // Only whole lines; the rest is read next time.
@@ -327,11 +356,12 @@ enum ClaudeHooks {
     static let events = ["UserPromptSubmit", "PreToolUse", "PostToolUse", "Notification", "Stop", "SessionEnd"]
     private static let marker = "DynamicMac/claude-hook.sh"
 
-    static var settingsURL: URL {
-        let base = ProcessInfo.processInfo.environment["CLAUDE_CONFIG_DIR"].map { URL(fileURLWithPath: $0) }
+    static var configFolder: URL {
+        ProcessInfo.processInfo.environment["CLAUDE_CONFIG_DIR"].map { URL(fileURLWithPath: $0) }
             ?? FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".claude")
-        return base.appendingPathComponent("settings.json")
     }
+    /// Through any symlink, so a settings.json kept in a dotfiles folder stays linked.
+    static var settingsURL: URL { configFolder.appendingPathComponent("settings.json").resolvingSymlinksInPath() }
     private static var script: URL { ClaudeService.folder.appendingPathComponent("claude-hook.sh") }
     private static var command: String { "'" + script.path.replacingOccurrences(of: "'", with: "'\\''") + "'" }
 
@@ -339,7 +369,7 @@ enum ClaudeHooks {
 
     static var isInstalled: Bool {
         guard let hooks = (try? readSettings())?["hooks"] as? [String: Any] else { return false }
-        return hooks.values.contains { ($0 as? [[String: Any]])?.contains(where: isOurs) ?? false }
+        return hooks.values.contains { ($0 as? [[String: Any]])?.contains(where: hasOurs) ?? false }
     }
 
     /// Keeps the installed script in step with this version of the app.
@@ -352,7 +382,7 @@ enum ClaudeHooks {
         try copyScript()
         try edit { hooks in
             for event in events {
-                var groups = (hooks[event] as? [[String: Any]] ?? []).filter { !isOurs($0) }
+                var groups = withoutOurs(hooks[event] as? [[String: Any]] ?? [])
                 var group: [String: Any] = ["hooks": [["type": "command", "command": command, "timeout": 5]]]
                 if event.hasSuffix("ToolUse") { group["matcher"] = "*" }
                 groups.append(group)
@@ -365,15 +395,26 @@ enum ClaudeHooks {
         try edit { hooks in
             for (event, value) in hooks {
                 guard let groups = value as? [[String: Any]] else { continue }
-                let kept = groups.filter { !isOurs($0) }
+                let kept = withoutOurs(groups)
                 hooks[event] = kept.isEmpty ? nil : kept
             }
         }
         try? FileManager.default.removeItem(at: script)
     }
 
-    private static func isOurs(_ group: [String: Any]) -> Bool {
-        (group["hooks"] as? [[String: Any]])?.contains { ($0["command"] as? String)?.contains(marker) ?? false } ?? false
+    private static func isOurs(_ hook: [String: Any]) -> Bool { (hook["command"] as? String)?.contains(marker) ?? false }
+    private static func hasOurs(_ group: [String: Any]) -> Bool { (group["hooks"] as? [[String: Any]])?.contains(where: isOurs) ?? false }
+
+    /// Takes out only our hook, keeping the user's own hooks that share a group with it.
+    private static func withoutOurs(_ groups: [[String: Any]]) -> [[String: Any]] {
+        groups.compactMap { group in
+            guard let hooks = group["hooks"] as? [[String: Any]], hooks.contains(where: isOurs) else { return group }
+            let kept = hooks.filter { !isOurs($0) }
+            guard !kept.isEmpty else { return nil }
+            var group = group
+            group["hooks"] = kept
+            return group
+        }
     }
 
     private static func copyScript() throws {
@@ -404,14 +445,35 @@ enum ClaudeHooks {
             // Never overwrite settings we can't read: that would lose the user's configuration.
             throw (error as? Failure) ?? Failure(message: "Claude Code's settings.json could not be read, so it was left alone.")
         }
+        // Hooks in a shape we don't understand are the user's; better to refuse than to replace them.
+        if root["hooks"] != nil, !(root["hooks"] is [String: Any]) {
+            throw Failure(message: "The \"hooks\" entry in Claude Code's settings.json isn't in the usual form, so it was left alone.")
+        }
         var hooks = root["hooks"] as? [String: Any] ?? [:]
+        if hooks.contains(where: { !($0.value is [[String: Any]]) }) {
+            throw Failure(message: "A hook entry in Claude Code's settings.json isn't in the usual form, so it was left alone.")
+        }
         change(&hooks)
         root["hooks"] = hooks.isEmpty ? nil : hooks
         let data = try JSONSerialization.data(withJSONObject: root, options: [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes])
-        if let original {
-            try? original.write(to: settingsURL.appendingPathExtension("dynamicmac-backup"), options: .atomic)
+        let fm = FileManager.default
+        // The first backup is the user's own file from before DynamicMac ever touched it, so keep that one.
+        // Same permissions as the original, which may hold secrets in its env section.
+        let backup = settingsURL.appendingPathExtension("dynamicmac-backup")
+        if let original, !fm.fileExists(atPath: backup.path) {
+            let mode = (try? fm.attributesOfItem(atPath: settingsURL.path)[.posixPermissions] as? Int) ?? 0o600
+            if fm.createFile(atPath: backup.path, contents: original, attributes: [.posixPermissions: mode]) == false {
+                NSLog("DynamicMac: could not back up Claude Code's settings")
+            }
         }
-        try FileManager.default.createDirectory(at: settingsURL.deletingLastPathComponent(), withIntermediateDirectories: true)
+        // Claude Code may have saved the file meanwhile; don't write over that.
+        guard (try? Data(contentsOf: settingsURL)) == original else {
+            throw Failure(message: "Claude Code's settings.json changed while it was being edited. Please try again.")
+        }
+        let mode = try? fm.attributesOfItem(atPath: settingsURL.path)[.posixPermissions] as? Int
+        try fm.createDirectory(at: settingsURL.deletingLastPathComponent(), withIntermediateDirectories: true)
         try (data + Data("\n".utf8)).write(to: settingsURL, options: .atomic)
+        // An atomic write makes a new file; keep the original's permissions on it.
+        if let mode { try? fm.setAttributes([.posixPermissions: mode], ofItemAtPath: settingsURL.path) }
     }
 }

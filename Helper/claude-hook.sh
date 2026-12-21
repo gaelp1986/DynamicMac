@@ -15,6 +15,11 @@ function field(key,   v) {
     return v
 }
 NR == 1 {
+    # Only the part before the prompt or tool data: a field missing up front is never taken from inside them.
+    cut = length($0) + 1
+    split("\"tool_input\": \"prompt\": \"tool_response\": \"message\":", stops, " ")
+    for (i in stops) { p = index($0, stops[i]); if (p && p < cut) cut = p }
+    $0 = substr($0, 1, cut - 1)
     printf "%s\n%s\n%s\n%s\n%s\n%s\n", field("session_id"), field("hook_event_name"), field("cwd"),
         field("transcript_path"), field("tool_name"), field("notification_type")
 }')
@@ -27,12 +32,12 @@ case "$event" in PreToolUse | PostToolUse) ;; *) tool="" ;; esac
 [ "$event" = Notification ] || kind=""
 
 umask 077
-mkdir -p "$dir" 2>/dev/null || exit 0
+/bin/mkdir -p "$dir" 2>/dev/null || exit 0
 tmp="$dir/.$id.$$"
 # One value per line: event, time, project folder, transcript, tool, notification kind.
-printf '%s\n%s\n%s\n%s\n%s\n%s\n' "$event" "$(date +%s)" "$cwd" "$transcript" "$tool" "$kind" \
-    >"$tmp" 2>/dev/null && mv -f "$tmp" "$dir/$id.state" 2>/dev/null
+printf '%s\n%s\n%s\n%s\n%s\n%s\n' "$event" "$(/bin/date +%s)" "$cwd" "$transcript" "$tool" "$kind" \
+    >"$tmp" 2>/dev/null && /bin/mv -f "$tmp" "$dir/$id.state" 2>/dev/null
 # notifyutil posts at once but then takes about 100 ms to exit, so don't wait for it. With its output
 # detached, Claude Code doesn't wait for it either.
-/usr/bin/notifyutil -p local.dynamicmac.claude </dev/null >/dev/null 2>&1 &
+/usr/bin/notifyutil -p "user.uid.$(/usr/bin/id -u).local.dynamicmac.claude" </dev/null >/dev/null 2>&1 &
 exit 0

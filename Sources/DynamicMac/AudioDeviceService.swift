@@ -188,7 +188,8 @@ final class AudioDeviceService: ObservableObject {
             let sameName = !name.isEmpty && (sourceName == name || sourceName.hasPrefix(name + " "))
             guard sameAddress || sameName, let current = source[kIOPSCurrentCapacityKey] as? Int else { continue }
             let maximum = source[kIOPSMaxCapacityKey] as? Int ?? 100
-            let level = maximum > 0 ? min(100, max(0, current * 100 / maximum)) : current
+            // Any process can publish a power source, so clamp before multiplying: a huge value would overflow and trap.
+            let level = (1..<1_000_000).contains(maximum) ? min(max(current, 0), maximum) * 100 / maximum : min(max(current, 0), 100)
             productID = productID ?? source[kIOPSProductIDKey] as? Int
             let part = (source["Part Identifier"] as? String ?? "").lowercased()
             let category = source["Accessory Category"] as? String ?? ""

@@ -26,11 +26,12 @@ final class BatteryService: ObservableObject {
             guard let d = IOPSGetPowerSourceDescription(info, source)?.takeUnretainedValue() as? [String: Any],
                   d[kIOPSTypeKey] as? String == kIOPSInternalBatteryType,
                   let current = d[kIOPSCurrentCapacityKey] as? Int,
-                  let maximum = d[kIOPSMaxCapacityKey] as? Int, maximum > 0 else { continue }
+                  let maximum = d[kIOPSMaxCapacityKey] as? Int, maximum > 0, maximum < 1_000_000 else { continue }
             let plugged = d[kIOPSPowerSourceStateKey] as? String == kIOPSACPowerValue
             let changed = percent != nil && plugged != isPluggedIn
             // Assigning a @Published value redraws the island even when it is the same, and this runs often.
-            let level = current * 100 / maximum
+            // Clamped first: any process can publish a power source, and a huge value would overflow and trap.
+            let level = min(max(current, 0), maximum) * 100 / maximum
             if level != percent { percent = level }
             if plugged != isPluggedIn { isPluggedIn = plugged }
             if changed { onPowerSourceChange?() }

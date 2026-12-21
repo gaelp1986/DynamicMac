@@ -59,7 +59,8 @@ static NSString *string(id value) {
 /// Live streams report an infinite duration, which JSON can't hold; 0 means unknown.
 static double number(id value) {
     double d = [value isKindOfClass:NSNumber.class] ? [value doubleValue] : 0;
-    return isfinite(d) ? d : 0;
+    // Anything past about four months is nonsense, and a huge value would break the time shown.
+    return isfinite(d) && fabs(d) < 1e7 ? d : 0;
 }
 static BOOL isInfinite(id value) { return [value isKindOfClass:NSNumber.class] && isinf([value doubleValue]); }
 
