@@ -103,7 +103,7 @@ struct SettingsView: View {
                 } minimumValueLabel: {
                     Text("Frosted").font(.footnote).foregroundStyle(.secondary)
                 } maximumValueLabel: {
-                    Text("Clear").font(.footnote).foregroundStyle(.secondary)
+                    Text("See-through").font(.footnote).foregroundStyle(.secondary)
                 }
                 .disabled(prefs.islandStyle != "glass")
                 Text("Glass shows when the island opens. Closed, it stays black to match the notch.")

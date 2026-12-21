@@ -45,26 +45,34 @@ struct IslandBackground: View {
         .animation(.easeInOut(duration: 0.25), value: showGlass)
     }
 
-    /// The frosted half of the slider uses Apple's regular glass under a dark tint that fades out;
-    /// the clear half switches to Apple's clear glass, which barely blurs, and fades its tint to almost nothing.
+    /// Three stretches of the slider:
+    /// frosted (Apple's regular glass under a dark tint), clear (Apple's clear glass, which still bends and softens
+    /// what is behind it), and see-through (no blur at all, so the screen behind stays readable, just a light tint).
     @ViewBuilder private var glassLayer: some View {
         let t = min(max(transparency, 0), 1)
-        let clear = t >= 0.5
-        let tint = Color.black.opacity(clear ? 0.22 - (t - 0.5) * 2 * 0.17 : 0.8 - t * 2 * 0.55)
-        // A thin lit edge, so clear glass still reads as a surface.
-        let rim = shape.stroke(LinearGradient(colors: [.white.opacity(0.45), .white.opacity(0.12)],
+        // A thin lit edge, so the island still reads as a surface when it is nearly invisible.
+        let rim = shape.stroke(LinearGradient(colors: [.white.opacity(0.5), .white.opacity(0.15)],
                                               startPoint: .top, endPoint: .bottom), lineWidth: 1)
-        if #available(macOS 26, *) {
-            shape.fill(tint).glassEffect(clear ? .clear : .regular, in: shape).overlay(rim)
+        if t >= 0.7 {
+            let tint = Color.black.opacity(0.2 - (t - 0.7) / 0.3 * 0.14) // 20% down to 6%.
+            shape.fill(tint)
+                .overlay(shape.fill(LinearGradient(colors: [.white.opacity(0.08), .clear], startPoint: .top, endPoint: .bottom)))
+                .overlay(rim)
         } else {
-            shape.fill(clear ? .ultraThinMaterial : .regularMaterial).overlay(shape.fill(tint)).overlay(rim)
+            let clear = t >= 0.4
+            let tint = Color.black.opacity(clear ? 0.25 - (t - 0.4) / 0.3 * 0.15 : 0.8 - t / 0.4 * 0.5)
+            if #available(macOS 26, *) {
+                shape.fill(tint).glassEffect(clear ? .clear : .regular, in: shape).overlay(rim)
+            } else {
+                shape.fill(clear ? .ultraThinMaterial : .regularMaterial).overlay(shape.fill(tint)).overlay(rim)
+            }
         }
     }
 
-    /// Clear glass lets bright windows show through, so text gets a soft shadow as the tint fades.
+    /// With little tint, bright windows show through, so the island's text gets a shadow to stay readable.
     static func textShadow(glass: Bool, expanded: Bool, transparency: Double) -> Double {
         guard glass, expanded else { return 0 }
-        return min(max((transparency - 0.4) * 0.9, 0), 0.5)
+        return min(max((transparency - 0.4) * 1.2, 0), 0.65)
     }
 }
 
