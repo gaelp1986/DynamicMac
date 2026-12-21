@@ -25,6 +25,37 @@ struct NotchShape: Shape {
     }
 }
 
+/// Black, or Liquid Glass when the user picks it. Glass only while open: the closed island must match the black notch.
+struct IslandBackground: View {
+    let shape: NotchShape
+    let expanded: Bool
+    let glass: Bool
+    let transparency: Double
+
+    var body: some View {
+        let showGlass = expanded && glass
+        ZStack {
+            shape.fill(.black)
+                .opacity(showGlass ? 0 : 1)
+                .shadow(color: .black.opacity(expanded && !showGlass ? 0.45 : 0), radius: 12, y: 4)
+            if showGlass {
+                glassLayer.transition(.opacity)
+            }
+        }
+        .animation(.easeInOut(duration: 0.25), value: showGlass)
+    }
+
+    /// A dark tint over the glass keeps white text readable; the slider sets how much.
+    @ViewBuilder private var glassLayer: some View {
+        let tint = Color.black.opacity(0.06 + (1 - transparency) * 0.74)
+        if #available(macOS 26, *) {
+            shape.fill(tint).glassEffect(.regular, in: shape)
+        } else {
+            shape.fill(.ultraThinMaterial).overlay(shape.fill(tint))
+        }
+    }
+}
+
 struct IslandView: View {
     @ObservedObject var model: IslandModel
     @ObservedObject var music: MusicService
@@ -37,8 +68,8 @@ struct IslandView: View {
         let size = model.size
         let shape = NotchShape(flare: model.expanded ? 12 : 5, radius: model.expanded ? 26 : 10)
         ZStack(alignment: .top) {
-            shape.fill(.black)
-                .shadow(color: .black.opacity(model.expanded ? 0.45 : 0), radius: 12, y: 4)
+            IslandBackground(shape: shape, expanded: model.expanded,
+                             glass: model.prefs.islandStyle == "glass", transparency: model.prefs.glassTransparency)
             ZStack(alignment: .top) {
                 if model.expanded {
                     Group { if model.dropping { DropContent(drop: model.drop, notchHeight: model.notchSize.height) } else { expandedContent } }

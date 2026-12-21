@@ -92,6 +92,24 @@ struct SettingsView: View {
                     .font(.footnote).foregroundStyle(.secondary)
             }
 
+            Section("Appearance") {
+                Picker("Island", selection: $prefs.islandStyle) {
+                    Text("Black").tag("black")
+                    Text("Liquid Glass").tag("glass")
+                }
+                .pickerStyle(.segmented)
+                Slider(value: $prefs.glassTransparency, in: 0...1) {
+                    Text("Transparency")
+                } minimumValueLabel: {
+                    Text("Frosted").font(.footnote).foregroundStyle(.secondary)
+                } maximumValueLabel: {
+                    Text("Clear").font(.footnote).foregroundStyle(.secondary)
+                }
+                .disabled(prefs.islandStyle != "glass")
+                Text("Glass shows when the island opens. Closed, it stays black to match the notch.")
+                    .font(.footnote).foregroundStyle(.secondary)
+            }
+
             Section("Feel") {
                 Toggle("Haptics", isOn: $prefs.haptics)
                 Toggle(isOn: $prefs.swipeToSkip) {

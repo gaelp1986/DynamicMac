@@ -29,6 +29,12 @@ final class Preferences: ObservableObject {
     /// "notch" (the built-in display with a notch, else the main one), "main" (the display with the menu bar).
     @Published var display: String { didSet { save(display, "display") } }
 
+    // Look.
+    /// "black" or "glass". Glass applies to the open island; closed, it stays black to blend with the notch.
+    @Published var islandStyle: String { didSet { save(islandStyle, "islandStyle") } }
+    /// 0 is frosted and dark, 1 is as clear as the glass gets.
+    @Published var glassTransparency: Double { didSet { save(glassTransparency, "glassTransparency") } }
+
     private let defaults: UserDefaults
 
     init(defaults: UserDefaults = .standard) {
@@ -49,6 +55,9 @@ final class Preferences: ObservableObject {
         haptics = bool("haptics", true)
         swipeToSkip = bool("swipeToSkip", true)
         display = string("display", "notch")
+        islandStyle = string("islandStyle", "black")
+        let transparency = defaults.object(forKey: "glassTransparency") == nil ? 0.5 : defaults.double(forKey: "glassTransparency")
+        glassTransparency = transparency.isFinite ? min(max(transparency, 0), 1) : 0.5
     }
 
     private func save(_ value: Any, _ key: String) { defaults.set(value, forKey: key) }
