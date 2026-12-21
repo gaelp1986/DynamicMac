@@ -2,21 +2,31 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
-    <key>CFBundleName</key><string>DynamicMac</string>
-    <key>CFBundleExecutable</key><string>DynamicMac</string>
-    <key>CFBundleIdentifier</key><string>local.dynamicmac</string>
-    <key>CFBundlePackageType</key><string>APPL</string>
-    <key>CFBundleShortVersionString</key><string>0.1</string>
-    <key>CFBundleVersion</key><string>1</string>
-    <key>LSMinimumSystemVersion</key><string>14.0</string>
-    <key>LSUIElement</key><true/>
-    <key>NSCalendarsFullAccessUsageDescription</key>
-    <string>DynamicMac shows your next event in the notch.</string>
-    <key>NSCalendarsUsageDescription</key>
-    <string>DynamicMac shows your next event in the notch.</string>
-    <key>NSLocationUsageDescription</key>
-    <string>DynamicMac shows the weather where you are. Only a rough location, rounded to about 10 km, is sent to Open-Meteo.</string>
-    <key>NSLocationWhenInUseUsageDescription</key>
-    <string>DynamicMac shows the weather where you are. Only a rough location, rounded to about 10 km, is sent to Open-Meteo.</string>
+	<key>CFBundleExecutable</key>
+	<string>DynamicMac</string>
+	<key>CFBundleIconFile</key>
+	<string>AppIcon</string>
+	<key>CFBundleIdentifier</key>
+	<string>local.dynamicmac</string>
+	<key>CFBundleName</key>
+	<string>DynamicMac</string>
+	<key>CFBundlePackageType</key>
+	<string>APPL</string>
+	<key>CFBundleShortVersionString</key>
+	<string>0.1</string>
+	<key>CFBundleVersion</key>
+	<string>1</string>
+	<key>LSMinimumSystemVersion</key>
+	<string>14.0</string>
+	<key>LSUIElement</key>
+	<true/>
+	<key>NSCalendarsFullAccessUsageDescription</key>
+	<string>DynamicMac shows your next event in the notch.</string>
+	<key>NSCalendarsUsageDescription</key>
+	<string>DynamicMac shows your next event in the notch.</string>
+	<key>NSLocationUsageDescription</key>
+	<string>DynamicMac shows the weather where you are. Only a rough location, rounded to about 10 km, is sent to Open-Meteo.</string>
+	<key>NSLocationWhenInUseUsageDescription</key>
+	<string>DynamicMac shows the weather where you are. Only a rough location, rounded to about 10 km, is sent to Open-Meteo.</string>
 </dict>
 </plist>
