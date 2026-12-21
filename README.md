@@ -1,3 +1,5 @@
+<p align="center"><img src="Resources/AppIcon.png" width="128" alt="DynamicMac icon"></p>
+
 # DynamicMac
 
 A Dynamic Island for the Mac notch, written in Swift. On Macs without a notch it sits at the top of the screen instead.
