@@ -22,6 +22,7 @@ final class IslandModel: ObservableObject {
     let prefs = Preferences.shared
     let lyrics = LyricsService()
     let swipe = SwipeToSkip()
+    let audioDevice = AudioDeviceService()
 
     private var powerChangeHide: DispatchWorkItem?
     private var heldOpenUntil = Date.distantPast
@@ -45,6 +46,7 @@ final class IslandModel: ObservableObject {
                           claude.objectWillChange, prefs.objectWillChange)
             .sink { [weak self] in self?.objectWillChange.send() }
             .store(in: &subscriptions)
+        audioDevice.objectWillChange.sink { [weak self] in self?.objectWillChange.send() }.store(in: &subscriptions)
 
         if let demo {
             music.showDemo()
@@ -54,9 +56,11 @@ final class IslandModel: ObservableObject {
             if demo == "lyrics", let track = music.track { lyrics.showDemo(for: track) }
             if demo == "expanded" || demo == "drop" || demo == "lyrics" { holdOpen(for: .infinity) }
             if demo == "drop" { setDropping(true) }
+            if demo == "airpods" { audioDevice.showDemo() }
         } else {
             claude.start() // Event driven and idle without Claude Code, so it runs even while hidden.
             weather.start() // Does nothing until weather is turned on in Settings.
+            audioDevice.start()
             followSettings()
         }
     }
@@ -104,10 +108,13 @@ final class IslandModel: ObservableObject {
     /// Calendar sits below the timer, which the user just set on purpose, and above music,
     /// which can play all day while a meeting alert matters for only a few minutes.
     /// Claude Code comes next: its work is something the user is waiting on, unlike background music.
-    enum Compact { case none, power, countdown, calendar, claude, music }
+    /// Headphones connecting tops all but the power flash: the user just put them in and looks for the
+    /// answer, and it is gone in 4 seconds, while the rest are still there afterwards.
+    enum Compact { case none, power, audioDevice, countdown, calendar, claude, music }
 
     var compact: Compact {
         if showsPowerChange, prefs.showBattery { return .power }
+        if prefs.airPods, audioDevice.popup != nil { return .audioDevice }
         if countdown.isActive, prefs.showTimer { return .countdown }
         if prefs.showCalendar, calendar.imminent != nil { return .calendar }
         if prefs.showClaude, claude.shown != nil { return .claude }
@@ -126,8 +133,10 @@ final class IslandModel: ObservableObject {
         case .none: 0
         case .music: 40
         case .power, .countdown, .calendar, .claude: 58
+        case .audioDevice: 64
         }
-        return CGSize(width: notchSize.width + wing * 2, height: notchSize.height)
+        let below: CGFloat = compact == .audioDevice ? AudioDeviceCompact.extraHeight : 0
+        return CGSize(width: notchSize.width + wing * 2, height: notchSize.height + below)
     }
 
     var isHeldOpen: Bool { Date() < heldOpenUntil || music.scrub != nil }

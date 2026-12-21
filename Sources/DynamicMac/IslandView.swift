@@ -86,6 +86,8 @@ struct IslandView: View {
                 CalendarCompact(calendar: calendar)
             case .claude:
                 ClaudeCompact(claude: claude)
+            case .audioDevice:
+                AudioDeviceCompact(service: model.audioDevice, notchHeight: model.notchSize.height)
             case .music:
                 Artwork(image: music.cover?.image, size: 20, radius: 5)
                 Spacer()
