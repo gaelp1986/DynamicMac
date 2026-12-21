@@ -27,24 +27,35 @@ final class NowPlayingHelper {
     private var isUnavailable = false
     private var startedAt = Date()
     private var stopped = false
+    /// The helper `stop()` ended, so its exit is no failure.
+    private var stoppedPid: pid_t = 0
+    private var observesQuit = false
 
     private var library: URL? {
         Bundle.main.privateFrameworksURL?.appendingPathComponent("DynamicMacNowPlaying.dylib")
     }
 
+    /// Can follow `stop()`: Now Playing can be turned off and on again in Settings.
     func start() {
         stopped = false
-        // Writing to a helper that just died must fail, not kill the app.
-        signal(SIGPIPE, SIG_IGN)
-        // Closing our end of stdin would also stop it, but quitting should not wait for that.
-        NotificationCenter.default.addObserver(forName: NSApplication.willTerminateNotification, object: nil,
-                                               queue: .main) { [weak self] _ in self?.stop() }
-        launch()
+        if !observesQuit {
+            observesQuit = true
+            // Writing to a helper that just died must fail, not kill the app.
+            signal(SIGPIPE, SIG_IGN)
+            // Closing our end of stdin would also stop it, but quitting should not wait for that.
+            NotificationCenter.default.addObserver(forName: NSApplication.willTerminateNotification, object: nil,
+                                                   queue: .main) { [weak self] _ in self?.stop() }
+        }
+        launch() // Waits for the exit instead, if a stopped helper is still on its way out.
     }
 
     func stop() {
         stopped = true
-        if pid > 0 { kill(pid, SIGTERM) }
+        input = nil
+        if pid > 0 {
+            stoppedPid = pid
+            kill(pid, SIGTERM)
+        }
     }
 
     func send(_ command: String) {
@@ -141,7 +152,7 @@ final class NowPlayingHelper {
     private func received(_ line: Data) {
         guard let message = try? JSONSerialization.jsonObject(with: line) as? [String: Any] else { return }
         DispatchQueue.main.async { [weak self] in
-            guard let self else { return }
+            guard let self, !self.stopped else { return } // Lines still in flight from a stopped helper.
             if let error = message["error"] as? String {
                 NSLog("DynamicMac: now playing helper: %@", error)
                 return
@@ -164,6 +175,10 @@ final class NowPlayingHelper {
         pid = 0
         input = nil
         output = nil
+        if ended == stoppedPid {
+            stoppedPid = 0
+            return launch() // Turned back on before the old one was gone; launch() does nothing if still off.
+        }
         guard !stopped else { return }
         NSLog("DynamicMac: now playing helper exited (%d), restarting", status)
         // A helper that ran a good while had just hit a one-off problem.

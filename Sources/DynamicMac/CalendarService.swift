@@ -37,8 +37,27 @@ final class CalendarService: ObservableObject {
     private var fetched: [CalendarEvent] = []
     private var boundary: Timer?
     private var fetchScheduled = false
+    private var started = false
+    /// Hidden in Settings: nothing is fetched or timed.
+    private var paused = false
 
-    func start() {
+    /// Turns the calendar on or off. Access is only asked for once it is first on.
+    func setEnabled(_ on: Bool) {
+        paused = !on
+        if !on {
+            boundary?.invalidate()
+            boundary = nil
+            fetched = []
+            if !events.isEmpty { events = [] }
+        } else if started {
+            fetch()
+        } else {
+            start()
+        }
+    }
+
+    private func start() {
+        started = true
         let center = NotificationCenter.default
         // A new time zone or clock also moves "today" and every boundary.
         for name: Notification.Name in [.EKEventStoreChanged, .NSCalendarDayChanged, .NSSystemTimeZoneDidChange, .NSSystemClockDidChange] {
@@ -126,6 +145,7 @@ final class CalendarService: ObservableObject {
 
     /// Saving one event can post several change notifications; fetch once.
     private func fetchSoon() {
+        guard !paused else { return }
         if access == .denied { return recheckAccess() }
         guard access == .granted, !fetchScheduled else { return }
         fetchScheduled = true
@@ -136,12 +156,12 @@ final class CalendarService: ObservableObject {
     }
 
     private func fetch() {
-        guard access == .granted else { return }
+        guard access == .granted, !paused else { return }
         let store = self.store
         queue.async { [weak self] in
             let loaded = Self.load(from: store)
             DispatchQueue.main.async {
-                guard let self else { return }
+                guard let self, !self.paused else { return }
                 self.fetched = loaded
                 self.update(fired: false)
                 // Counts only: titles are private.

@@ -34,7 +34,8 @@ final class Preferences: ObservableObject {
 
     init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
-        func bool(_ key: String, _ fallback: Bool) -> Bool { defaults.object(forKey: key) as? Bool ?? fallback }
+        // bool(forKey:) also understands "NO"/"YES" strings, such as `-showMusic NO` passed at launch.
+        func bool(_ key: String, _ fallback: Bool) -> Bool { defaults.object(forKey: key) == nil ? fallback : defaults.bool(forKey: key) }
         func string(_ key: String, _ fallback: String) -> String { defaults.string(forKey: key) ?? fallback }
         showMusic = bool("showMusic", true)
         showCalendar = bool("showCalendar", true)

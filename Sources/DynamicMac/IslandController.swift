@@ -60,11 +60,16 @@ final class IslandController {
         }
 
         model.$expanded.removeDuplicates().sink { [weak self] in self?.expansionChanged($0) }.store(in: &subscriptions)
+        Preferences.shared.$display.removeDuplicates().dropFirst()
+            .sink { [weak self] in self?.reposition(display: $0) }.store(in: &subscriptions)
     }
 
-    private func reposition() {
-        guard let screen = NSScreen.screens.first(where: { $0.safeAreaInsets.top > 0 })
-                ?? NSScreen.screens.first else { return }
+    /// "notch": the built-in display with the notch, else the menu bar's. "main": always the menu bar's,
+    /// which is the first screen. `display` is passed in because $display sends before the value is stored.
+    private func reposition(display: String = Preferences.shared.display) {
+        let screens = NSScreen.screens
+        let notched = display == "notch" ? screens.first(where: { $0.safeAreaInsets.top > 0 }) : nil
+        guard let screen = notched ?? screens.first else { return }
         screenFrame = screen.frame
         if let left = screen.auxiliaryTopLeftArea, let right = screen.auxiliaryTopRightArea {
             model.notchSize = CGSize(width: right.minX - left.maxX, height: screen.safeAreaInsets.top)
@@ -94,7 +99,7 @@ final class IslandController {
 
     private func mouseEvent(_ event: NSEvent) {
         switch event.type {
-        case .leftMouseDown: model.drop.mouseDown()
+        case .leftMouseDown: if Preferences.shared.airDrop { model.drop.mouseDown() }
         case .leftMouseUp: dragEnded()
         case .leftMouseDragged: dragMoved()
         default: break
@@ -104,7 +109,7 @@ final class IslandController {
 
     /// Files dragged to the notch open the AirDrop zone. The panel must take mouse events to receive the drop.
     private func dragMoved() {
-        guard !model.dropping, model.music.scrub == nil else { return }
+        guard Preferences.shared.airDrop, !model.dropping, model.music.scrub == nil else { return }
         let p = NSEvent.mouseLocation
         // Same cheap exit as hovering: the pasteboard is only looked at near the notch,
         // or anywhere over the island once it is open, since it has no other drop target.
@@ -116,7 +121,7 @@ final class IslandController {
         pendingDropEnd?.cancel()
         pendingDropEnd = nil
         panel.ignoresMouseEvents = false
-        NSHapticFeedbackManager.defaultPerformer.perform(.alignment, performanceTime: .now)
+        haptic()
         model.setDropping(true)
     }
 
@@ -149,11 +154,15 @@ final class IslandController {
             self.pendingHover = nil
             // The pointer may have left, or an alert opened, without another mouse event.
             guard self.checkWantsExpanded() == wantsExpanded else { return }
-            if wantsExpanded { NSHapticFeedbackManager.defaultPerformer.perform(.alignment, performanceTime: .now) }
+            if wantsExpanded { haptic() }
             self.model.setExpanded(wantsExpanded)
         }
         pendingHover = work
         DispatchQueue.main.asyncAfter(deadline: .now() + (wantsExpanded ? 0.1 : 0.25), execute: work)
+    }
+
+    private func haptic() {
+        if Preferences.shared.haptics { NSHapticFeedbackManager.defaultPerformer.perform(.alignment, performanceTime: .now) }
     }
 
     /// While open, poll too: a still pointer sends no events, and the panel may auto-close.

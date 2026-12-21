@@ -19,6 +19,7 @@ final class IslandModel: ObservableObject {
     let claude = ClaudeService()
     let drop = DropService()
     let weather = WeatherService()
+    let prefs = Preferences.shared
 
     private var powerChangeHide: DispatchWorkItem?
     private var heldOpenUntil = Date.distantPast
@@ -32,11 +33,11 @@ final class IslandModel: ObservableObject {
             NSSound(named: "Glass")?.play()
             self?.holdOpen(for: 6)
         }
-        battery.onPowerSourceChange = { [weak self] in self?.flashPowerChange() }
+        battery.onPowerSourceChange = { [weak self] in if self?.prefs.showBattery == true { self?.flashPowerChange() } }
         calendar.onEventStart = { [weak self] in self?.holdOpen(for: 6) }
         // `size` depends on these, so views observing the model must refresh with them.
-        Publishers.Merge4(music.objectWillChange, countdown.objectWillChange, calendar.objectWillChange,
-                          claude.objectWillChange)
+        Publishers.Merge5(music.objectWillChange, countdown.objectWillChange, calendar.objectWillChange,
+                          claude.objectWillChange, prefs.objectWillChange)
             .sink { [weak self] in self?.objectWillChange.send() }
             .store(in: &subscriptions)
 
@@ -48,12 +49,51 @@ final class IslandModel: ObservableObject {
             if demo == "expanded" || demo == "drop" { holdOpen(for: .infinity) }
             if demo == "drop" { setDropping(true) }
         } else {
-            music.start()
-            calendar.start()
-            claude.start()
-            weather.start()
+            claude.start() // Event driven and idle without Claude Code, so it runs even while hidden.
+            weather.start() // Does nothing until weather is turned on in Settings.
+            followSettings()
         }
     }
+
+    // MARK: Settings
+
+    /// Starts and stops the work behind each switch, now and whenever it changes.
+    /// $-publishers send the new value before it is stored, so the sinks use the value they are given.
+    private func followSettings() {
+        prefs.$showMusic.removeDuplicates().sink { [weak self] in
+            if $0 { self?.music.start() } else { self?.music.stop() }
+        }.store(in: &subscriptions)
+        prefs.$showCalendar.removeDuplicates().sink { [weak self] in self?.calendar.setEnabled($0) }
+            .store(in: &subscriptions)
+        // A hidden timer could not be paused or cancelled, so it should not ring later either.
+        prefs.$showTimer.removeDuplicates().sink { [weak self] in if !$0 { self?.countdown.cancel() } }
+            .store(in: &subscriptions)
+        prefs.$airDrop.removeDuplicates().sink { [weak self] in if !$0 { self?.setDropping(false) } }
+            .store(in: &subscriptions)
+    }
+
+    /// The open island's rows, top to bottom, under the header.
+    enum Row: Hashable { case music, claude, calendar, timer }
+
+    var rows: [Row] {
+        var rows: [Row] = []
+        if prefs.showMusic { rows.append(.music) }
+        if prefs.showClaude, claude.shown != nil { rows.append(.claude) }
+        if prefs.showCalendar { rows.append(.calendar) }
+        if prefs.showTimer { rows.append(.timer) }
+        return rows
+    }
+
+    static func height(of row: Row) -> CGFloat {
+        switch row {
+        case .music: 76
+        case .claude, .calendar: 32
+        case .timer: 30
+        }
+    }
+
+    /// The divider between two rows, with its padding.
+    static let dividerHeight: CGFloat = 13
 
     /// Calendar sits below the timer, which the user just set on purpose, and above music,
     /// which can play all day while a meeting alert matters for only a few minutes.
@@ -61,19 +101,20 @@ final class IslandModel: ObservableObject {
     enum Compact { case none, power, countdown, calendar, claude, music }
 
     var compact: Compact {
-        if showsPowerChange { return .power }
-        if countdown.isActive { return .countdown }
-        if calendar.imminent != nil { return .calendar }
-        if claude.shown != nil { return .claude }
-        if music.track?.isPlaying == true { return .music }
+        if showsPowerChange, prefs.showBattery { return .power }
+        if countdown.isActive, prefs.showTimer { return .countdown }
+        if prefs.showCalendar, calendar.imminent != nil { return .calendar }
+        if prefs.showClaude, claude.shown != nil { return .claude }
+        if prefs.showMusic, music.track?.isPlaying == true { return .music }
         return .none
     }
 
     var size: CGSize {
         if expanded {
-            // The Claude Code row (32 pt plus its 13 pt divider) is only there while a session is shown.
-            let claudeRow: CGFloat = claude.shown == nil ? 0 : 45
-            return CGSize(width: Self.expandedWidth, height: notchSize.height + 183 + claudeRow)
+            let rows = self.rows
+            let content = rows.reduce(0) { $0 + Self.height(of: $1) } + Self.dividerHeight * CGFloat(max(0, rows.count - 1))
+            // Room below the last row; with every row hidden, just the header and a little black.
+            return CGSize(width: Self.expandedWidth, height: notchSize.height + content + (rows.isEmpty ? 8 : 19))
         }
         let wing: CGFloat = switch compact {
         case .none: 0
@@ -88,7 +129,8 @@ final class IslandModel: ObservableObject {
     func setExpanded(_ value: Bool) {
         if value {
             music.refreshIfStale()
-            if demo == nil { calendar.recheckAccess(); weather.refreshIfStale() }
+            if demo == nil, prefs.showCalendar { calendar.recheckAccess() }
+            if demo == nil { weather.refreshIfStale() }
         }
         withAnimation(value ? .spring(response: 0.38, dampingFraction: 0.74)
                             : .spring(response: 0.34, dampingFraction: 0.9)) {

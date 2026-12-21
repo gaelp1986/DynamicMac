@@ -104,7 +104,7 @@ struct IslandView: View {
                 Text(Date(), format: .dateTime.weekday(.abbreviated).day().month(.abbreviated))
                 WeatherGlance(weather: model.weather)
                 Spacer()
-                if let percent = battery.percent {
+                if model.prefs.showBattery, let percent = battery.percent {
                     Text("\(percent)%")
                     Image(systemName: battery.symbol).foregroundStyle(battery.isPluggedIn ? .green : .white)
                 }
@@ -113,18 +113,26 @@ struct IslandView: View {
             .foregroundStyle(.white.opacity(0.75))
             .frame(height: model.notchSize.height)
 
-            musicRow.frame(height: 76)
-            Divider().overlay(.white.opacity(0.12)).padding(.vertical, 6)
-            if claude.shown != nil {
-                ClaudeRow(claude: claude).frame(height: 32)
-                Divider().overlay(.white.opacity(0.12)).padding(.vertical, 6)
+            // IslandModel.rows decides what shows and IslandModel.size adds up the same heights.
+            let rows = model.rows
+            ForEach(rows, id: \.self) { row in
+                if row != rows.first {
+                    Divider().overlay(.white.opacity(0.12)).padding(.vertical, 6)
+                }
+                expandedRow(row).frame(height: IslandModel.height(of: row))
             }
-            CalendarRow(calendar: calendar).frame(height: 32)
-            Divider().overlay(.white.opacity(0.12)).padding(.vertical, 6)
-            timerRow.frame(height: 30)
             Spacer(minLength: 0)
         }
         .padding(.horizontal, 22)
+    }
+
+    @ViewBuilder private func expandedRow(_ row: IslandModel.Row) -> some View {
+        switch row {
+        case .music: musicRow
+        case .claude: ClaudeRow(claude: claude)
+        case .calendar: CalendarRow(calendar: calendar)
+        case .timer: timerRow
+        }
     }
 
     @ViewBuilder private var musicRow: some View {

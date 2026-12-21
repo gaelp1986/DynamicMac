@@ -48,7 +48,11 @@ final class WeatherService: NSObject, ObservableObject, CLLocationManagerDelegat
     private var subscriptions: Set<AnyCancellable> = []
     private var isDemo = false
 
+    /// The running service, so the settings window can show its permission state.
+    private(set) static weak var current: WeatherService?
+
     func start() {
+        Self.current = self
         Preferences.shared.$weather.removeDuplicates()
             .sink { [weak self] on in on ? self?.enable() : self?.disable() }
             .store(in: &subscriptions)
