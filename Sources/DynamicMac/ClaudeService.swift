@@ -39,6 +39,7 @@ final class ClaudeService: ObservableObject {
     private var token: Int32 = NOTIFY_TOKEN_INVALID
     private var scanScheduled = false
     private var expiry: Timer?
+    private var enabled = false
 
     static var folder: URL {
         FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
@@ -46,10 +47,29 @@ final class ClaudeService: ObservableObject {
     }
     private static var stateFolder: URL { folder.appendingPathComponent("claude", isDirectory: true) }
 
-    func start() {
-        notify_register_dispatch(Self.notification, &token, .main) { [weak self] _ in self?.scanSoon() }
-        ClaudeHooks.refreshScriptIfInstalled()
-        scanSoon()
+    /// Follows the island's Claude Code switch. Off, nothing listens, reads or times; on again,
+    /// the state files are read afresh, as at launch.
+    func setEnabled(_ on: Bool) {
+        guard on != enabled else { return }
+        enabled = on
+        if on {
+            notify_register_dispatch(Self.notification, &token, .main) { [weak self] _ in self?.scanSoon() }
+            scanSoon()
+            return
+        }
+        notify_cancel(token)
+        token = NOTIFY_TOKEN_INVALID
+        expiry?.invalidate()
+        expiry = nil
+        sessions = [:]
+        queue.async { [weak self] in
+            guard let self else { return }
+            self.tails.values.forEach { $0.stop() }
+            self.tails = [:]
+            self.lastState = [:] // So turning it back on reads every file again.
+        }
+        if shown != nil { shown = nil }
+        if activeCount != 0 { activeCount = 0 }
     }
 
     func showDemo() {
@@ -68,6 +88,7 @@ final class ClaudeService: ObservableObject {
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) { [weak self] in
             guard let self else { return }
             self.scanScheduled = false
+            guard self.enabled else { return }
             let known = self.sessions
             self.queue.async { self.scan(known: known) }
         }
@@ -98,7 +119,10 @@ final class ClaudeService: ObservableObject {
             events.append(Event(session: id, name: f[0], time: time, project: f[2], transcript: f[3], tool: f[4], kind: f[5]))
         }
         guard !events.isEmpty else { return }
-        DispatchQueue.main.async { events.sorted { $0.time < $1.time }.forEach(self.apply) }
+        DispatchQueue.main.async {
+            guard self.enabled else { return } // Turned off while this was being read.
+            events.sorted { $0.time < $1.time }.forEach(self.apply)
+        }
     }
 
     private func apply(_ event: Event) {

@@ -58,7 +58,8 @@ final class IslandModel: ObservableObject {
             if demo == "drop" { setDropping(true) }
             if demo == "airpods" { audioDevice.showDemo() }
         } else {
-            claude.start() // Event driven and idle without Claude Code, so it runs even while hidden.
+            // The hook runs whatever the island shows, so keep its script in step with this version.
+            ClaudeHooks.refreshScriptIfInstalled()
             weather.start() // Does nothing until weather is turned on in Settings.
             audioDevice.start()
             followSettings()
@@ -74,6 +75,9 @@ final class IslandModel: ObservableObject {
             if $0 { self?.music.start() } else { self?.music.stop() }
         }.store(in: &subscriptions)
         prefs.$showCalendar.removeDuplicates().sink { [weak self] in self?.calendar.setEnabled($0) }
+            .store(in: &subscriptions)
+        // Hidden, it would still follow transcripts and count tokens while Claude Code streams.
+        prefs.$showClaude.removeDuplicates().sink { [weak self] in self?.claude.setEnabled($0) }
             .store(in: &subscriptions)
         // A hidden timer could not be paused or cancelled, so it should not ring later either.
         prefs.$showTimer.removeDuplicates().sink { [weak self] in if !$0 { self?.countdown.cancel() } }
