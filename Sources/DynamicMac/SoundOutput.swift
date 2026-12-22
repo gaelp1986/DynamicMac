@@ -66,13 +66,14 @@ struct SoundOutput: Equatable {
         if has("homepod mini") { return "homepodmini.fill" }
         if has("homepod") { return "homepod.fill" }
         if has("apple tv") { return "appletv.fill" }
-        if has("earpods", "earbud", "earphone", "in-ear", "buds") { return "earbuds" }
+        if has("earpods") { return "earpods" }
+        if has("earbud", "earphone", "in-ear", "buds") { return "earbuds" }
         if has("headphone", "headset") { return "headphones" }
         if has("soundbar", "soundlink", "boombox", "speaker") && !has("macbook", "imac", "mac mini", "mac studio", "mac pro") { return "hifispeaker.fill" }
         return nil
     }
 
     private static func wearable(_ symbol: String) -> Bool {
-        symbol == "headphones" || symbol == "earbuds" || symbol.hasPrefix("airpods") || (symbol.hasPrefix("beats") && symbol != "beats.pill")
+        symbol == "headphones" || symbol == "earpods" || symbol == "earbuds" || symbol.hasPrefix("airpods") || (symbol.hasPrefix("beats") && symbol != "beats.pill")
     }
 }
