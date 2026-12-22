@@ -44,6 +44,9 @@ final class Preferences: ObservableObject {
     @Published var equalizer: Bool { didSet { save(equalizer, "equalizer") } }
     /// Gains in dB for each band by app bundle ID; "" is every app without its own.
     @Published var equalizerGains: [String: [Double]] { didSet { save(equalizerGains, "equalizerGains") } }
+    /// Headphones use `equalizerHeadphoneGains` instead.
+    @Published var equalizerPerOutput: Bool { didSet { save(equalizerPerOutput, "equalizerPerOutput") } }
+    @Published var equalizerHeadphoneGains: [String: [Double]] { didSet { save(equalizerHeadphoneGains, "equalizerHeadphoneGains") } }
 
     private let defaults: UserDefaults
 
@@ -70,6 +73,8 @@ final class Preferences: ObservableObject {
         lockArt = bool("lockArt", true)
         equalizer = bool("equalizer", false)
         equalizerGains = Equalizer.sanitized(defaults.dictionary(forKey: "equalizerGains"))
+        equalizerPerOutput = bool("equalizerPerOutput", false)
+        equalizerHeadphoneGains = Equalizer.sanitized(defaults.dictionary(forKey: "equalizerHeadphoneGains"))
         let transparency = defaults.object(forKey: "glassTransparency") == nil ? 0.5 : defaults.double(forKey: "glassTransparency")
         glassTransparency = transparency.isFinite ? min(max(transparency, 0), 1) : 0.5
     }

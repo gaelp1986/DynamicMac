@@ -86,8 +86,9 @@ final class IslandModel: ObservableObject {
         // A hidden timer could not be paused or cancelled, so it should not ring later either.
         prefs.$showTimer.removeDuplicates().sink { [weak self] in if !$0 { self?.countdown.cancel() } }
             .store(in: &subscriptions)
-        prefs.$equalizer.removeDuplicates().combineLatest(prefs.$equalizerGains.removeDuplicates())
-            .sink { EqualizerService.shared.update(enabled: $0, gains: $1) }
+        Publishers.CombineLatest4(prefs.$equalizer.removeDuplicates(), prefs.$equalizerGains.removeDuplicates(),
+                                  prefs.$equalizerPerOutput.removeDuplicates(), prefs.$equalizerHeadphoneGains.removeDuplicates())
+            .sink { EqualizerService.shared.update(enabled: $0, gains: $1, headphones: $2 ? $3 : nil) }
             .store(in: &subscriptions)
         prefs.$airDrop.removeDuplicates().sink { [weak self] in if !$0 { self?.setDropping(false) } }
             .store(in: &subscriptions)

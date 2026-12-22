@@ -10,6 +10,8 @@ final class SettingsModel: ObservableObject {
     @Published private(set) var claudeError: String?
     /// The app whose equalizer is being edited; "" is every app without its own.
     @Published var equalizerApp = Equalizer.everythingElse
+    /// Which output is being edited, when headphones have their own settings. Starts with the one in use.
+    @Published var equalizerHeadphones = EqualizerService.isUsingHeadphones()
     @Published private(set) var equalizerApps: [(id: String, name: String)] = []
 
     /// Both can change elsewhere: Login Items in System Settings, or someone editing ~/.claude/settings.json.
@@ -24,7 +26,8 @@ final class SettingsModel: ObservableObject {
     /// Apps that can play sound now, plus those with settings of their own.
     func refreshEqualizerApps() {
         var apps = EqualizerService.audibleApps()
-        for id in Preferences.shared.equalizerGains.keys where !id.isEmpty && !apps.contains(where: { $0.id == id }) {
+        let saved = Set(Preferences.shared.equalizerGains.keys).union(Preferences.shared.equalizerHeadphoneGains.keys)
+        for id in saved where !id.isEmpty && !apps.contains(where: { $0.id == id }) {
             let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: id)
             apps.append((id, url.map { FileManager.default.displayName(atPath: $0.path).replacingOccurrences(of: ".app", with: "") } ?? id))
         }
@@ -198,7 +201,7 @@ private struct EqualizerSection: View {
 
     var body: some View {
         let app = model.equalizerApp
-        let own = prefs.equalizerGains[app]
+        let own = saved[app]
         Section {
             Toggle(isOn: $prefs.equalizer) {
                 Text("Equalizer")
@@ -206,9 +209,24 @@ private struct EqualizerSection: View {
             }
             if prefs.equalizer {
                 status
+                Toggle(isOn: Binding(get: { prefs.equalizerPerOutput }, set: setPerOutput)) {
+                    Text("Separate settings for headphones")
+                    Text("For Bluetooth sound and the headphone jack. Everything else counts as speakers")
+                }
+                if prefs.equalizerPerOutput {
+                    Picker("Settings for", selection: $model.equalizerHeadphones) {
+                        Text("Speakers").tag(false)
+                        Text("Headphones").tag(true)
+                    }
+                    .pickerStyle(.segmented)
+                }
                 Picker("App", selection: $model.equalizerApp) {
                     Text("All other apps").tag(Equalizer.everythingElse)
                     ForEach(model.equalizerApps, id: \.id) { Text($0.name).tag($0.id) }
+                }
+                Picker("Preset", selection: preset(app)) {
+                    if Equalizer.preset(for: shown(app)) == nil { Text("Custom").tag("") }
+                    ForEach(Equalizer.presets, id: \.name) { Text($0.name).tag($0.name) }
                 }
                 ForEach(Array(Equalizer.bands.enumerated()), id: \.offset) { band, name in
                     LabeledContent(name) {
@@ -225,7 +243,7 @@ private struct EqualizerSection: View {
                         Text("Uses the settings of All other apps until you change it").font(.footnote).foregroundStyle(.secondary)
                     }
                     Spacer()
-                    Button("Reset") { prefs.equalizerGains[app] = nil }.disabled(own == nil)
+                    Button("Reset") { save(nil, app) }.disabled(own == nil)
                 }
             }
         } header: {
@@ -234,14 +252,34 @@ private struct EqualizerSection: View {
     }
 
     private func shown(_ app: String) -> [Double] {
-        prefs.equalizerGains[app] ?? prefs.equalizerGains[Equalizer.everythingElse] ?? Equalizer.flat
+        saved[app] ?? saved[Equalizer.everythingElse] ?? Equalizer.flat
+    }
+
+    private var editsHeadphones: Bool { prefs.equalizerPerOutput && model.equalizerHeadphones }
+    private var saved: [String: [Double]] { editsHeadphones ? prefs.equalizerHeadphoneGains : prefs.equalizerGains }
+
+    private func save(_ gains: [Double]?, _ app: String) {
+        guard saved[app] != gains else { return }
+        if editsHeadphones { prefs.equalizerHeadphoneGains[app] = gains } else { prefs.equalizerGains[app] = gains }
+    }
+
+    /// Headphones start from what they sounded like until now.
+    private func setPerOutput(_ on: Bool) {
+        if on, prefs.equalizerHeadphoneGains.isEmpty { prefs.equalizerHeadphoneGains = prefs.equalizerGains }
+        prefs.equalizerPerOutput = on
+    }
+
+    private func preset(_ app: String) -> Binding<String> {
+        Binding(get: { Equalizer.preset(for: shown(app)) ?? "" }, set: { name in
+            if let preset = Equalizer.presets.first(where: { $0.name == name }) { save(preset.gains, app) }
+        })
     }
 
     private func gain(_ app: String, _ band: Int) -> Binding<Double> {
         Binding(get: { shown(app)[band] }, set: { value in
             var gains = shown(app)
             gains[band] = value.rounded() // Whole decibels, so there are few steps while dragging.
-            if prefs.equalizerGains[app] != gains { prefs.equalizerGains[app] = gains }
+            save(gains, app)
         })
     }
 

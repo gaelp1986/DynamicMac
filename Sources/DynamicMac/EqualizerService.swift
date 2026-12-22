@@ -10,6 +10,24 @@ enum Equalizer {
     /// The settings of every app without its own.
     static let everythingElse = ""
 
+    /// Bass, low mids, mids, highs, air. Boosts stay moderate, so loud songs rarely reach the limiter.
+    static let presets: [(name: String, gains: [Double])] = [
+        ("Flat", flat),
+        ("Bass Boost", [7, 3, 0, 0, 1]),
+        ("Bass Cut", [-7, -3, 0, 0, 0]),
+        ("Vocal", [-3, -1, 3, 4, 1]),
+        ("Podcast", [-6, -2, 3, 3, -2]),
+        ("Bright", [0, -1, 0, 3, 6]),
+        ("Warm", [3, 2, 0, -2, -3]),
+        ("Loudness", [6, 1, -1, 2, 5]),
+        ("Night", [-8, -3, 2, 0, -3]),
+    ]
+
+    /// Nil when the sliders match none of them.
+    static func preset(for gains: [Double]) -> String? {
+        presets.first { zip($0.gains, gains).allSatisfy { abs($0 - $1) < 0.05 } }?.name
+    }
+
     static func isFlat(_ gains: [Double]) -> Bool { gains.allSatisfy { abs($0) < 0.05 } }
 
     /// Saved settings may have been edited by hand, so only sensible ones are kept.
@@ -48,10 +66,15 @@ final class EqualizerService: ObservableObject {
     /// For the settings window. Main thread.
     @Published private(set) var status: Status = .off
 
+    /// Whether sound goes to headphones right now: anything Bluetooth, or plugged into the headphone jack.
+    static func isUsingHeadphones() -> Bool { defaultOutput().map(isHeadphones) ?? false }
+
     /// Everything below belongs to this queue: CoreAudio calls can block for a while.
     private let queue = DispatchQueue(label: "dynamicmac.equalizer", qos: .userInitiated)
     private var enabled = false
-    private var gains: [String: [Double]] = [:]
+    private var speakerGains: [String: [Double]] = [:]
+    /// Nil when headphones share the speakers' settings.
+    private var headphoneGains: [String: [Double]]?
     private var engines: [String: EqualizerEngine] = [:]
     private var watched: Set<AudioObjectID> = []
     private var watchingSystem = false
@@ -63,19 +86,21 @@ final class EqualizerService: ObservableObject {
     private var failed: [String: EqualizerEngine.Setup] = [:]
     private var apps: [AudioObjectID: String] = [:]
 
-    func update(enabled: Bool, gains: [String: [Double]]) {
+    func update(enabled: Bool, gains: [String: [Double]], headphones: [String: [Double]]?) {
         queue.async { [self] in
             if enabled != self.enabled { failed = [:] }
             self.enabled = enabled
-            self.gains = gains
+            speakerGains = gains
+            headphoneGains = headphones
             sync()
         }
     }
 
     // MARK: Following CoreAudio
 
-    private func watch(_ id: AudioObjectID, _ selector: AudioObjectPropertySelector) {
-        var address = Self.address(selector)
+    private func watch(_ id: AudioObjectID, _ selector: AudioObjectPropertySelector,
+                       scope: AudioObjectPropertyScope = kAudioObjectPropertyScopeGlobal) {
+        var address = Self.address(selector, scope: scope)
         AudioObjectAddPropertyListenerBlock(id, &address, queue) { [weak self] _, _ in self?.syncSoon() }
     }
 
@@ -91,8 +116,9 @@ final class EqualizerService: ObservableObject {
 
     private func sync() {
         guard #available(macOS 14.2, *) else { return publish(enabled ? .unsupported : .off) }
-        let tuned = gains.filter { !Equalizer.isFlat($0.value) }
-        guard enabled, !tuned.isEmpty else {
+        // Checked for both outputs, since plugging in headphones must still be noticed.
+        let anyTuned = [speakerGains, headphoneGains ?? [:]].contains { $0.values.contains { !Equalizer.isFlat($0) } }
+        guard enabled, anyTuned else {
             engines = [:]
             failed = [:]
             stopProbe()
@@ -119,7 +145,13 @@ final class EqualizerService: ObservableObject {
             engines = [:]
             return publish(.idle)
         }
-        if watched.insert(device).inserted { watch(device, kAudioDevicePropertyNominalSampleRate) }
+        if watched.insert(device).inserted {
+            watch(device, kAudioDevicePropertyNominalSampleRate)
+            // Some Macs switch between speakers and jack inside one device.
+            watch(device, kAudioDevicePropertyDataSource, scope: kAudioObjectPropertyScopeOutput)
+        }
+        let gains = headphoneGains.flatMap { Self.isHeadphones(device) ? $0 : nil } ?? speakerGains
+        let tuned = gains.filter { !Equalizer.isFlat($0.value) }
         let rate = Self.double(device, kAudioDevicePropertyNominalSampleRate) ?? 0
         func isPlaying(_ ids: [AudioObjectID]) -> Bool { ids.contains { Self.uint32($0, kAudioProcessPropertyIsRunningOutput) == 1 } }
 
@@ -203,8 +235,9 @@ final class EqualizerService: ObservableObject {
 
     // MARK: CoreAudio
 
-    static func address(_ selector: AudioObjectPropertySelector) -> AudioObjectPropertyAddress {
-        AudioObjectPropertyAddress(mSelector: selector, mScope: kAudioObjectPropertyScopeGlobal, mElement: kAudioObjectPropertyElementMain)
+    static func address(_ selector: AudioObjectPropertySelector,
+                        scope: AudioObjectPropertyScope = kAudioObjectPropertyScopeGlobal) -> AudioObjectPropertyAddress {
+        AudioObjectPropertyAddress(mSelector: selector, mScope: scope, mElement: kAudioObjectPropertyElementMain)
     }
 
     private static func processes() -> [AudioObjectID] {
@@ -224,12 +257,21 @@ final class EqualizerService: ObservableObject {
         return id
     }
 
-    private static func defaultOutput() -> AudioObjectID? {
+    /// macOS doesn't tell Bluetooth speakers from Bluetooth headphones, so both count.
+    private static func isHeadphones(_ device: AudioObjectID) -> Bool {
+        switch uint32(device, kAudioDevicePropertyTransportType) {
+        case kAudioDeviceTransportTypeBluetooth, kAudioDeviceTransportTypeBluetoothLE: true
+        default: uint32(device, kAudioDevicePropertyDataSource, scope: kAudioObjectPropertyScopeOutput) == 0x6864_706E // 'hdpn'
+        }
+    }
+
+    static func defaultOutput() -> AudioObjectID? {
         uint32(AudioObjectID(kAudioObjectSystemObject), kAudioHardwarePropertyDefaultOutputDevice).flatMap { $0 == 0 ? nil : $0 }
     }
 
-    static func uint32(_ id: AudioObjectID, _ selector: AudioObjectPropertySelector) -> UInt32? {
-        var a = address(selector), value: UInt32 = 0, size = UInt32(MemoryLayout<UInt32>.size)
+    static func uint32(_ id: AudioObjectID, _ selector: AudioObjectPropertySelector,
+                       scope: AudioObjectPropertyScope = kAudioObjectPropertyScopeGlobal) -> UInt32? {
+        var a = address(selector, scope: scope), value: UInt32 = 0, size = UInt32(MemoryLayout<UInt32>.size)
         return AudioObjectGetPropertyData(id, &a, 0, nil, &size, &value) == noErr ? value : nil
     }
 
