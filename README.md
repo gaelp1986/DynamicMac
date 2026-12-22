@@ -34,9 +34,27 @@ Focus modes are not shown: macOS gives other apps no public way to tell which Fo
 
 Macs without a notch have not been tested on real setups yet. Reports are welcome.
 
+## Install
+
+Needs macOS 14 or later, on Apple silicon or Intel (Intel has only been tried under Rosetta). Paste this into Terminal, now and whenever you want to update:
+
+    curl -fsSL https://raw.githubusercontent.com/gaelp1986/DynamicMac/main/install.sh | bash
+
+It downloads the [latest release](https://github.com/gaelp1986/DynamicMac/releases/latest), checks that it was signed with DynamicMac's certificate, puts it in Applications and opens it. [The script](install.sh) is short, so have a look first if you like.
+
+**Without Terminal:** download `DynamicMac.zip` from the [latest release](https://github.com/gaelp1986/DynamicMac/releases/latest), unzip it and move DynamicMac to Applications. macOS will block it the first time:
+
+1. Open DynamicMac and click **Done** in the warning.
+2. Go to System Settings > Privacy & Security, scroll down and click **Open Anyway**.
+3. Confirm. On macOS 14 you can instead right-click the app and choose **Open**.
+
+**Why the warning?** Apple only checks ("notarizes") apps from developers who pay $99 a year, and DynamicMac is free. It is signed with its own certificate instead, so Apple has not checked it, and the install command skips that check too. If you would rather not trust a download, build it yourself.
+
+To uninstall, turn off **Claude Code activity** and **Launch at Login** in Settings if you use them, quit DynamicMac and move it to the Trash.
+
 ## Build and run
 
-Needs macOS 14 or later and Apple's command line tools (`xcode-select --install`). Xcode is not required.
+Needs Apple's command line tools (`xcode-select --install`). Xcode is not required.
 
     ./build.sh --run
 
@@ -106,6 +124,10 @@ Issues and pull requests are welcome. To work on the UI with sample content, qui
     DYNAMICMAC_DEMO=expanded build/DynamicMac.app/Contents/MacOS/DynamicMac   # or =compact, =drop, =lyrics, =airpods
 
 SwiftUI's `@State` needs a plugin that the command line tools may lack, so shared state lives in the services to keep the project building without Xcode.
+
+### Releases
+
+`./release.sh` packages `build/release/DynamicMac.zip` for both kinds of Mac, signed with the release certificate, which only the maintainer has. It doesn't publish anything. Raise the version in `Info.plist` first.
 
 ## License
 
