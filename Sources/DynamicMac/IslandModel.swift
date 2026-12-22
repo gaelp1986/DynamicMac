@@ -27,12 +27,14 @@ final class IslandModel: ObservableObject {
     let lock = LockScreenModel()
     let levels = LevelService.shared
     let capture = CaptureService()
+    let clipboard = ClipboardService.shared
+    let downloads = DownloadService()
 
     private var powerChangeHide: DispatchWorkItem?
     private var heldOpenUntil = Date.distantPast
     private var subscriptions: Set<AnyCancellable> = []
 
-    /// DYNAMICMAC_DEMO=expanded|compact|drop|lyrics|airpods|level|shelf|capture shows sample content, for working on the UI.
+    /// DYNAMICMAC_DEMO=expanded|compact|drop|lyrics|airpods|level|shelf|capture|more shows sample content, for working on the UI.
     private let demo = ProcessInfo.processInfo.environment["DYNAMICMAC_DEMO"]
 
     init() {
@@ -55,6 +57,8 @@ final class IslandModel: ObservableObject {
             .store(in: &subscriptions)
         audioDevice.objectWillChange.sink { [weak self] in self?.objectWillChange.send() }.store(in: &subscriptions)
         shelf.objectWillChange.sink { [weak self] in self?.objectWillChange.send() }.store(in: &subscriptions)
+        clipboard.objectWillChange.sink { [weak self] in self?.objectWillChange.send() }.store(in: &subscriptions)
+        downloads.objectWillChange.sink { [weak self] in self?.objectWillChange.send() }.store(in: &subscriptions)
         capture.objectWillChange.sink { [weak self] in self?.objectWillChange.send() }.store(in: &subscriptions)
         levels.objectWillChange.sink { [weak self] in self?.objectWillChange.send() }.store(in: &subscriptions)
 
@@ -64,10 +68,11 @@ final class IslandModel: ObservableObject {
             claude.showDemo()
             weather.showDemo()
             if demo == "lyrics", let track = music.track { lyrics.showDemo(for: track) }
-            if demo == "expanded" || demo == "drop" || demo == "lyrics" || demo == "shelf" { holdOpen(for: .infinity) }
+            if demo == "expanded" || demo == "drop" || demo == "lyrics" || demo == "shelf" || demo == "more" { holdOpen(for: .infinity) }
             if demo == "drop" { setDropping(true) }
             if demo == "airpods" { audioDevice.showDemo() }
             if demo == "shelf" { shelf.add(["/System/Applications/Music.app", "/System/Applications/Notes.app", "/etc/hosts"].map(URL.init(fileURLWithPath:))) }
+            if demo == "more" { clipboard.showDemo(); downloads.showDemo(); countdown.startFocus() }
             if demo == "capture" { capture.showDemo(); music.stop() }
             if demo == "level" { levels.showDemo() }
         } else {
@@ -101,6 +106,10 @@ final class IslandModel: ObservableObject {
             .store(in: &subscriptions)
         ShortcutService.shared.onPress = { [weak self] in self?.perform($0) }
         prefs.$shortcuts.removeDuplicates().sink { ShortcutService.shared.update($0) }.store(in: &subscriptions)
+        prefs.$clipboard.removeDuplicates().sink { [weak self] in self?.clipboard.setEnabled($0) }
+            .store(in: &subscriptions)
+        prefs.$downloads.removeDuplicates().sink { [weak self] in self?.downloads.setEnabled($0) }
+            .store(in: &subscriptions)
         prefs.$capture.removeDuplicates().sink { [weak self] in self?.capture.setEnabled($0) }
             .store(in: &subscriptions)
         prefs.$levels.removeDuplicates().sink { [weak self] in self?.levels.setEnabled($0) }
@@ -133,13 +142,15 @@ final class IslandModel: ObservableObject {
     }
 
     /// The open island's rows, top to bottom, under the header.
-    enum Row: Hashable { case music, claude, shelf, calendar, timer }
+    enum Row: Hashable { case music, downloads, claude, shelf, clipboard, calendar, timer }
 
     var rows: [Row] {
         var rows: [Row] = []
         if prefs.showMusic { rows.append(.music) }
+        if downloads.isActive { rows.append(.downloads) }
         if prefs.showClaude, claude.shown != nil { rows.append(.claude) }
         if prefs.shelf, !shelf.items.isEmpty { rows.append(.shelf) }
+        if !clipboard.items.isEmpty { rows.append(.clipboard) }
         if prefs.showCalendar { rows.append(.calendar) }
         if prefs.showTimer { rows.append(.timer) }
         return rows
@@ -148,7 +159,8 @@ final class IslandModel: ObservableObject {
     static func height(of row: Row) -> CGFloat {
         switch row {
         case .music: 76
-        case .claude, .calendar: 32
+        case .claude, .calendar, .downloads: 32
+        case .clipboard: 28
         case .shelf: 54
         case .timer: 30
         }
@@ -166,7 +178,7 @@ final class IslandModel: ObservableObject {
 
     /// The tallest the island can be, with every row showing. The window must have room for it.
     static func tallestHeight(notchHeight: CGFloat) -> CGFloat {
-        expandedHeight([.music, .claude, .shelf, .calendar, .timer], notchHeight: notchHeight)
+        expandedHeight([.music, .downloads, .claude, .shelf, .clipboard, .calendar, .timer], notchHeight: notchHeight)
     }
 
     /// The drop zones need this much below the header whatever rows are hidden, or their icons and text are cut off.
@@ -180,7 +192,7 @@ final class IslandModel: ObservableObject {
     /// Volume and brightness top everything: they answer a key being pressed right now.
     /// The microphone or camera shows over the rest for a moment when it starts, then only above music,
     /// since a call can go on for an hour.
-    enum Compact { case none, level, power, audioDevice, capture, countdown, calendar, claude, music }
+    enum Compact { case none, level, power, audioDevice, capture, countdown, calendar, download, claude, music }
 
     var compact: Compact {
         if levels.change != nil { return .level }
@@ -189,6 +201,7 @@ final class IslandModel: ObservableObject {
         if prefs.capture, capture.justStarted, capture.current.isActive { return .capture }
         if countdown.isActive, prefs.showTimer { return .countdown }
         if prefs.showCalendar, calendar.imminent != nil { return .calendar }
+        if downloads.isActive { return .download }
         if prefs.showClaude, claude.shown != nil { return .claude }
         if prefs.capture, capture.current.isActive { return .capture }
         if prefs.showMusic, music.track?.isPlaying == true { return .music }
@@ -203,7 +216,7 @@ final class IslandModel: ObservableObject {
         }
         let wing: CGFloat = switch compact {
         case .none: 0
-        case .music: 40
+        case .music, .download: 40
         case .capture: capture.current.mic && capture.current.camera ? 54 : 40
         case .power, .countdown, .calendar, .claude: 58
         case .audioDevice: 64
@@ -221,6 +234,7 @@ final class IslandModel: ObservableObject {
         if value {
             music.refreshIfStale()
             shelf.dropMissing()
+            countdown.refreshToday()
             if demo == nil, prefs.showCalendar { calendar.recheckAccess() }
             if demo == nil { weather.refreshIfStale() }
         }

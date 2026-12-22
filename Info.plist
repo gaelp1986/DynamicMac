@@ -26,6 +26,8 @@
 	<string>DynamicMac shows your next event in the notch.</string>
 	<key>NSCalendarsUsageDescription</key>
 	<string>DynamicMac shows your next event in the notch.</string>
+	<key>NSDownloadsFolderUsageDescription</key>
+	<string>DynamicMac shows the progress of your downloads in the notch. It never opens the files.</string>
 	<key>NSLocationUsageDescription</key>
 	<string>DynamicMac shows the weather where you are. Only a rough location, rounded to about 10 km, is sent to Open-Meteo.</string>
 	<key>NSLocationWhenInUseUsageDescription</key>

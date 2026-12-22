@@ -14,6 +14,9 @@ For people who don't want to pay for [Canopy](https://getcanopy.pro/) :)
 - **Haptics:** a light trackpad tap on play, pause, skip, when the timer ends and when the island opens. Both this and swipe to skip can be turned off
 - **Keyboard shortcuts:** open or close the island, play or pause, skip, and start or pause a timer from any app. None are set at first; pick your own in Settings or use the suggested set. They need no permission, and macOS reports only those exact keys
 - **Timer:** presets from 1 to 60 minutes, with the countdown beside the notch
+- **Focus timer:** Pomodoro rounds with breaks, a longer break after every fourth round, and today's total. Breaks start by themselves, and the next round waits for you
+- **Clipboard history (off by default):** the last 10 texts you copied, one click to copy again. They stay in memory until you quit and are never saved or sent. Copies that apps mark as private are skipped, which most password managers do, but a password copied from an ordinary app or web page is not. Newer macOS versions ask before apps may read the clipboard
+- **Downloads (off by default):** a ring beside the notch and the file's name in the open island, for browsers that report their progress to macOS and save to the Downloads folder
 - **Battery:** percentage, plus an alert when you connect or disconnect the charger
 - **Calendar:** your next event with its time and a Join button for Zoom, Meet, Teams and FaceTime links, plus "in 5m" beside the notch shortly before it starts
 - **AirDrop:** drag files onto the notch and drop them to open the AirDrop picker
@@ -47,7 +50,8 @@ Hover over the notch to open it. The notch icon in the menu bar has Settings (‚å
 - show the player on the lock screen, with or without full-screen album art
 - turn on the equalizer and tune each app, or pick a preset
 - show volume and brightness in the notch
-- turn the microphone and camera indicator on or off
+- turn the microphone and camera indicator, downloads and clipboard history on or off
+- set how long focus rounds and breaks last
 - set keyboard shortcuts
 - turn haptics and swipe to skip on or off
 - pick the display: the one with the notch, or the one with the menu bar
@@ -74,6 +78,8 @@ Everything is in `Sources/DynamicMac`:
 - `ShelfService.swift`, `ShelfViews.swift`: the shelf
 - `LevelService.swift`, `LevelViews.swift`: volume and brightness, and the keys for them
 - `CaptureService.swift`, `CaptureViews.swift`: the microphone and camera indicator
+- `ClipboardService.swift`: the clipboard history. macOS has no notification for copies, so it reads a counter once a second, and not while the displays sleep
+- `DownloadService.swift`: download progress, from the reports browsers give macOS
 - `SoundOutput.swift`: tells headphones, earbuds and speakers apart
 - `Cover.swift`: cover art and its colors
 - `LyricsService.swift`, `LRC.swift` and `LyricsView.swift`: synced lyrics. The service asks LRCLIB over https with no cookies or cache, caps the answer's size and keeps results in memory; it sets one timer for the next line and stops while the island is closed
@@ -83,7 +89,7 @@ Everything is in `Sources/DynamicMac`:
 - `CalendarViews.swift`: the calendar row and its closed "in 5m" state
 - `WeatherService.swift`, `WeatherViews.swift`: the opt-in weather: one rough location fix and one Open-Meteo request every 30 minutes, on a timer with minutes of slack, skipped while the Mac or its displays sleep
 - `AudioDeviceService.swift`, `AudioDeviceViews.swift`: the headphones popup. CoreAudio says when the output changes, and battery levels come from the same power-source list as the Mac's battery, so neither needs a permission
-- `MusicService`, `CountdownService`, `BatteryService`, `CalendarService`, `AudioDeviceService`: data sources. None of them poll: they wait for system notifications, and the calendar sets one timer for the next start or end
+- `MusicService`, `CountdownService`, `BatteryService`, `CalendarService`, `AudioDeviceService`: data sources. Apart from the clipboard history, nothing polls: they wait for system notifications, and the calendar sets one timer for the next start or end
 - `DropService.swift`: spots file drags near the notch and hands dropped files to AirDrop or the shelf
 - `ClaudeService.swift`, `ClaudeViews.swift` and `Helper/claude-hook.sh`: the Claude Code activity
 - `NowPlayingHelper.swift` and `Helper/NowPlaying.m`: the Now Playing helper

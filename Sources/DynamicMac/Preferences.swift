@@ -16,6 +16,12 @@ final class Preferences: ObservableObject {
     @Published var shelf: Bool { didSet { save(shelf, "shelf") } }
     @Published var airPods: Bool { didSet { save(airPods, "airPods") } }
 
+    /// Off by default: it reads everything copied, and macOS asks for permission.
+    @Published var clipboard: Bool { didSet { save(clipboard, "clipboard") } }
+    /// Off by default: macOS may ask for access to the Downloads folder.
+    @Published var downloads: Bool { didSet { save(downloads, "downloads") } }
+    @Published var focusMinutes: Int { didSet { save(focusMinutes, "focusMinutes") } }
+    @Published var breakMinutes: Int { didSet { save(breakMinutes, "breakMinutes") } }
     /// The microphone and camera indicator.
     @Published var capture: Bool { didSet { save(capture, "capture") } }
     /// Volume and brightness in the island. Off by default: replacing macOS's pop-up needs Accessibility access.
@@ -74,6 +80,11 @@ final class Preferences: ObservableObject {
         airDrop = bool("airDrop", true)
         shelf = bool("shelf", true)
         airPods = bool("airPods", true)
+        clipboard = bool("clipboard", false)
+        downloads = bool("downloads", false)
+        let focus = defaults.integer(forKey: "focusMinutes"), pause = defaults.integer(forKey: "breakMinutes")
+        focusMinutes = CountdownService.focusChoices.contains(focus) ? focus : 25
+        breakMinutes = CountdownService.breakChoices.contains(pause) ? pause : 5
         capture = bool("capture", true)
         levels = bool("levels", false)
         lyrics = bool("lyrics", false)

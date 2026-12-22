@@ -144,15 +144,18 @@ struct IslandView: View {
                 Spacer()
                 Text("\(battery.percent ?? 0)%")
             case .countdown:
-                Image(systemName: countdown.isPaused ? "pause.fill" : "timer").foregroundStyle(.orange)
+                Image(systemName: countdown.isPaused ? "pause.fill" : timerSymbol)
+                    .font(.system(size: 13, weight: .semibold)).foregroundStyle(timerColor) // Own font: see timerRow.
                 Spacer()
-                CountdownText(countdown: countdown).foregroundStyle(.orange)
+                CountdownText(countdown: countdown).foregroundStyle(timerColor)
             case .calendar:
                 CalendarCompact(calendar: calendar)
             case .claude:
                 ClaudeCompact(claude: claude)
             case .audioDevice:
                 AudioDeviceCompact(service: model.audioDevice, notchHeight: model.notchSize.height)
+            case .download:
+                DownloadCompact(downloads: model.downloads)
             case .capture:
                 CaptureCompact(service: model.capture)
             case .music:
@@ -217,6 +220,8 @@ struct IslandView: View {
         switch row {
         case .music: musicRow
         case .claude: ClaudeRow(claude: claude)
+        case .downloads: DownloadRow(downloads: model.downloads)
+        case .clipboard: ClipboardRow(clipboard: model.clipboard)
         case .shelf: ShelfRow(shelf: model.shelf)
         case .calendar: CalendarRow(calendar: calendar)
         case .timer: timerRow
@@ -268,20 +273,46 @@ struct IslandView: View {
         }
     }
 
+    private var isBreak: Bool { countdown.phase == .shortBreak || countdown.phase == .longBreak }
+    private var timerSymbol: String { countdown.phase == nil ? "timer" : isBreak ? "cup.and.saucer.fill" : "brain.head.profile" }
+    private var timerColor: Color { isBreak ? .green : .orange }
+
+    /// "Focus 2 of 4 · 50m today"
+    private var phaseLabel: String? {
+        let today = countdown.focusedToday > 0 ? " · \(CountdownService.duration(countdown.focusedToday)) today" : ""
+        switch countdown.phase {
+        case .focus: return "Focus \(countdown.roundsDone + 1) of \(CountdownService.rounds)" + today
+        case .shortBreak: return "Break" + today
+        case .longBreak: return "Long break" + today
+        case nil: return nil
+        }
+    }
+
     private var timerRow: some View {
         HStack(spacing: 8) {
-            Image(systemName: "timer").foregroundStyle(.orange)
+            // Needs a font of its own: with the row's, SwiftUI draws it white.
+            Image(systemName: timerSymbol).font(.system(size: 13, weight: .semibold)).foregroundStyle(timerColor)
             if countdown.isActive {
                 CountdownText(countdown: countdown)
                     .font(.system(size: 18, weight: .semibold).monospacedDigit())
-                    .foregroundStyle(.orange)
-                Spacer()
+                    .foregroundStyle(timerColor)
+                if let phaseLabel {
+                    Text(phaseLabel).font(.system(size: 11, weight: .medium)).foregroundStyle(.white.opacity(0.6))
+                        .lineLimit(1).minimumScaleFactor(0.8)
+                }
+                Spacer(minLength: 0)
                 Button(countdown.isPaused ? "Resume" : "Pause", action: countdown.togglePause)
-                Button("Cancel", action: countdown.cancel)
+                if countdown.phase != nil {
+                    Button("Skip", action: countdown.skip).help(isBreak ? "End the break" : "Go to the break. This round won't count")
+                }
+                Button(countdown.phase == nil ? "Cancel" : "End", action: countdown.cancel)
             } else {
                 Text(countdown.justFinished ? "Time's up!" : "Timer")
                     .foregroundStyle(countdown.justFinished ? .orange : .white)
-                Spacer()
+                    .lineLimit(1).minimumScaleFactor(0.7)
+                Spacer(minLength: 0)
+                Button("Focus", action: countdown.startFocus)
+                    .help(countdown.focusedToday > 0 ? "\(CountdownService.duration(countdown.focusedToday)) of focus today" : "Focus rounds with breaks")
                 ForEach(CountdownService.presets, id: \.self) { minutes in
                     Button("\(minutes)m") { countdown.start(seconds: Double(minutes) * 60) }
                 }

@@ -63,6 +63,7 @@ final class SettingsModel: ObservableObject {
         if installed != claudeHookInstalled { claudeHookInstalled = installed }
         refreshEqualizerApps()
         LevelService.shared.updateTap()
+        ClipboardService.shared.recheck()
     }
 
     /// Apps that can play sound now, plus those with settings of their own.
@@ -126,11 +127,28 @@ struct SettingsView: View {
                     Text("Shelf")
                     Text("Drag files onto the notch to keep them there, and drag them out later. The originals stay where they are")
                 }
+                Toggle(isOn: $prefs.downloads) {
+                    Text("Downloads")
+                    Text("Shows the progress of browser downloads into your Downloads folder. No files are opened")
+                }
                 Toggle(isOn: $prefs.airPods) {
                     Text("AirPods and headphones")
                     Text("Shows the name and battery when Bluetooth headphones connect")
                 }
             }
+
+            Section("Focus timer") {
+                Picker("Focus", selection: $prefs.focusMinutes) {
+                    ForEach(CountdownService.focusChoices, id: \.self) { Text("\($0) min").tag($0) }
+                }
+                Picker("Break", selection: $prefs.breakMinutes) {
+                    ForEach(CountdownService.breakChoices, id: \.self) { Text("\($0) min").tag($0) }
+                }
+                Text("Every fourth round ends with a \(CountdownService.longBreakMinutes)-minute break.").font(.footnote).foregroundStyle(.secondary)
+            }
+            .disabled(!prefs.showTimer)
+
+            ClipboardSection(prefs: prefs, clipboard: .shared)
 
             Section("Privacy") {
                 Toggle(isOn: $prefs.capture) {
@@ -298,6 +316,33 @@ private struct ShortcutSection: View {
             Text("Keyboard shortcuts")
         } footer: {
             Text("These work in every app. No permission needed.").font(.footnote).foregroundStyle(.secondary)
+        }
+    }
+}
+
+private struct ClipboardSection: View {
+    @ObservedObject var prefs: Preferences
+    @ObservedObject var clipboard: ClipboardService
+
+    var body: some View {
+        Section("Clipboard") {
+            Toggle(isOn: $prefs.clipboard) {
+                Text("Clipboard history")
+                Text("Keeps the last \(ClipboardService.limit) texts you copied in the island, until you quit. Nothing is saved or sent. Copies that apps mark as private, as most password managers do, are skipped")
+            }
+            if prefs.clipboard, clipboard.access != .fine {
+                HStack {
+                    Text(clipboard.access == .denied ? "DynamicMac isn't allowed to read the clipboard. Change it under Paste from Other Apps."
+                                                     : "Set DynamicMac to Allow under Paste from Other Apps. Until then nothing is read, or macOS would ask at every copy.")
+                        .font(.callout).foregroundStyle(.secondary)
+                    Spacer()
+                    Button("Open Settings") {
+                        if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Pasteboard") {
+                            NSWorkspace.shared.open(url)
+                        }
+                    }
+                }
+            }
         }
     }
 }
