@@ -38,8 +38,14 @@ private struct LevelIcon: View {
 
     var body: some View {
         // As wide as the widest symbol, so the number doesn't jump as the waves come and go.
-        Image(systemName: change.symbol).frame(width: 20, alignment: .leading)
+        Image(systemName: change.symbol)
+            .opacity(crossed ? 0.45 : 1)
+            .overlay { if crossed { Capsule().frame(width: 1.8, height: 19).rotationEffect(.degrees(-45)) } }
+            .frame(width: 22, alignment: .leading)
     }
+
+    /// Most device icons have no muted version, so the slash is drawn over them.
+    private var crossed: Bool { change.isSilent && change.output != nil }
 }
 
 private struct LevelBar: View {

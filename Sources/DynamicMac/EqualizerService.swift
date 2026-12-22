@@ -66,8 +66,8 @@ final class EqualizerService: ObservableObject {
     /// For the settings window. Main thread.
     @Published private(set) var status: Status = .off
 
-    /// Whether sound goes to headphones right now: anything Bluetooth, or plugged into the headphone jack.
-    static func isUsingHeadphones() -> Bool { defaultOutput().map(isHeadphones) ?? false }
+    /// Whether sound goes to headphones right now: anything Bluetooth, or wired headphones.
+    static func isUsingHeadphones() -> Bool { defaultOutput().map { SoundOutput($0).isHeadphones } ?? false }
 
     /// Everything below belongs to this queue: CoreAudio calls can block for a while.
     private let queue = DispatchQueue(label: "dynamicmac.equalizer", qos: .userInitiated)
@@ -150,7 +150,7 @@ final class EqualizerService: ObservableObject {
             // Some Macs switch between speakers and jack inside one device.
             watch(device, kAudioDevicePropertyDataSource, scope: kAudioObjectPropertyScopeOutput)
         }
-        let gains = headphoneGains.flatMap { Self.isHeadphones(device) ? $0 : nil } ?? speakerGains
+        let gains = headphoneGains.flatMap { SoundOutput(device).isHeadphones ? $0 : nil } ?? speakerGains
         let tuned = gains.filter { !Equalizer.isFlat($0.value) }
         let rate = Self.double(device, kAudioDevicePropertyNominalSampleRate) ?? 0
         func isPlaying(_ ids: [AudioObjectID]) -> Bool { ids.contains { Self.uint32($0, kAudioProcessPropertyIsRunningOutput) == 1 } }
@@ -257,14 +257,6 @@ final class EqualizerService: ObservableObject {
         return id
     }
 
-    /// macOS doesn't tell Bluetooth speakers from Bluetooth headphones, so both count.
-    private static func isHeadphones(_ device: AudioObjectID) -> Bool {
-        switch uint32(device, kAudioDevicePropertyTransportType) {
-        case kAudioDeviceTransportTypeBluetooth, kAudioDeviceTransportTypeBluetoothLE: true
-        default: uint32(device, kAudioDevicePropertyDataSource, scope: kAudioObjectPropertyScopeOutput) == 0x6864_706E // 'hdpn'
-        }
-    }
-
     static func defaultOutput() -> AudioObjectID? {
         uint32(AudioObjectID(kAudioObjectSystemObject), kAudioHardwarePropertyDefaultOutputDevice).flatMap { $0 == 0 ? nil : $0 }
     }
@@ -280,7 +272,7 @@ final class EqualizerService: ObservableObject {
         return AudioObjectGetPropertyData(id, &a, 0, nil, &size, &value) == noErr ? value : nil
     }
 
-    private static func string(_ id: AudioObjectID, _ selector: AudioObjectPropertySelector) -> String? {
+    static func string(_ id: AudioObjectID, _ selector: AudioObjectPropertySelector) -> String? {
         var a = address(selector), value: Unmanaged<CFString>?, size = UInt32(MemoryLayout<Unmanaged<CFString>?>.size)
         guard AudioObjectGetPropertyData(id, &a, 0, nil, &size, &value) == noErr else { return nil }
         return value?.takeRetainedValue() as String?

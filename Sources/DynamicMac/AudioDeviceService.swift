@@ -56,7 +56,7 @@ final class AudioDeviceService: ObservableObject {
     private var hide: DispatchWorkItem?
     private var batterySource: CFRunLoopSource?
     /// Icons by device name, so a disconnect shows the one the battery list's product ID picked at connect.
-    private var symbols: [String: String] = [:]
+    private(set) static var symbols: [String: String] = [:]
 
     func start() {
         guard !started else { return }
@@ -79,7 +79,7 @@ final class AudioDeviceService: ObservableObject {
     func headphones() -> AudioDevicePopup? {
         guard started else { return popup } // Only a demo has one without starting.
         guard let tracked, trackedLostOutputAt == nil else { return nil }
-        var result = AudioDevicePopup(kind: .connected, name: tracked.name, symbol: symbols[tracked.name]
+        var result = AudioDevicePopup(kind: .connected, name: tracked.name, symbol: Self.symbols[tracked.name]
             ?? Self.symbol(productID: Self.productID(modelUID: tracked.modelUID), name: tracked.name))
         if let info = IOPSCopyPowerSourcesInfo()?.takeRetainedValue(),
            let list = IOPSCopyPowerSourcesList(info)?.takeRetainedValue() as? [CFTypeRef] {
@@ -129,7 +129,7 @@ final class AudioDeviceService: ObservableObject {
     private func show(_ kind: AudioDevicePopup.Kind, _ device: Device) {
         NSLog("DynamicMac: Bluetooth headphones %@", kind == .connected ? "connected" : "disconnected")
         guard Preferences.shared.airPods else { return }
-        let symbol = symbols[device.name] ?? Self.symbol(productID: Self.productID(modelUID: device.modelUID), name: device.name)
+        let symbol = Self.symbols[device.name] ?? Self.symbol(productID: Self.productID(modelUID: device.modelUID), name: device.name)
         withAnimation(.spring(response: 0.4, dampingFraction: 0.75)) {
             popup = AudioDevicePopup(kind: kind, name: device.name, symbol: symbol)
             if kind == .connected { refreshBattery(address: Self.bluetoothAddress(uid: device.uid)) }
@@ -183,7 +183,7 @@ final class AudioDeviceService: ObservableObject {
         if !battery.isEmpty { popup.battery = battery }
         if let productID {
             popup.symbol = Self.symbol(productID: productID, name: popup.name)
-            symbols[popup.name] = popup.symbol
+            Self.symbols[popup.name] = popup.symbol
         }
         // Publishing redraws the island, and the power-source list changes with every percent of the Mac's own battery.
         if popup != self.popup { self.popup = popup }
@@ -234,12 +234,7 @@ final class AudioDeviceService: ObservableObject {
         default: nil
         }
         if let byID { return byID }
-        let lower = name.lowercased()
-        if lower.contains("airpods max") { return "airpods.max" }
-        if lower.contains("airpods pro") { return "airpods.pro" }
-        if lower.contains("airpods") { return "airpods" }
-        if lower.contains("beats") || lower.contains("powerbeats") { return "beats.headphones" }
-        return "headphones"
+        return SoundOutput.symbol(named: name) ?? "headphones"
     }
 
     private static func available(_ symbol: String, else fallback: String) -> String {

@@ -342,7 +342,7 @@ private struct EqualizerSection: View {
                 status
                 Toggle(isOn: Binding(get: { prefs.equalizerPerOutput }, set: setPerOutput)) {
                     Text("Separate settings for headphones")
-                    Text("For Bluetooth sound and the headphone jack. Everything else counts as speakers")
+                    Text("For Bluetooth sound and wired headphones. Everything else counts as speakers")
                 }
                 if prefs.equalizerPerOutput {
                     Picker("Settings for", selection: $model.equalizerHeadphones) {

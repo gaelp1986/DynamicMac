@@ -11,12 +11,17 @@ struct LevelChange: Equatable {
     /// 0 to 1.
     var level: Double
     var muted = false
+    /// The icon of the headphones or speakers in use, or nil for ordinary speakers.
+    var output: String?
+
+    var isSilent: Bool { kind == .volume && (muted || level <= 0) }
 
     var symbol: String {
         switch kind {
         case .brightness: return level < 0.5 ? "sun.min.fill" : "sun.max.fill"
         case .volume:
-            if muted || level <= 0 { return "speaker.slash.fill" }
+            if let output { return output }
+            if isSilent { return "speaker.slash.fill" }
             return level < 0.34 ? "speaker.wave.1.fill" : level < 0.67 ? "speaker.wave.2.fill" : "speaker.wave.3.fill"
         }
     }
@@ -72,6 +77,16 @@ final class LevelService: ObservableObject {
     /// Switching outputs also reports a new volume, which nobody asked to see.
     private var quietUntil = Date.distantPast
     private var feedback: NSSound?
+    private var output: String?
+
+    private static func outputSymbol() -> String? {
+        guard let device = EqualizerService.defaultOutput() else { return nil }
+        let output = SoundOutput(device)
+        // The headphones popup may have learned the exact model from the battery list.
+        let symbol = AudioDeviceService.symbols[output.name] ?? output.symbol
+        // Older macOS versions lack some of the icons.
+        return symbol.map { NSImage(systemSymbolName: $0, accessibilityDescription: nil) == nil ? "headphones" : $0 }
+    }
 
     // MARK: On and off
 
@@ -102,9 +117,15 @@ final class LevelService: ObservableObject {
         _ = AXIsProcessTrustedWithOptions([kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String: true] as CFDictionary)
     }
 
-    func showDemo() { change = LevelChange(kind: .volume, level: 0.625) }
+    func showDemo() { change = LevelChange(kind: .volume, level: 0.625, output: "airpods.pro") }
 
     private func show(_ value: LevelChange) {
+        var value = value
+        if value.kind == .volume {
+            // Looked up once per appearance, not for every step while a key is held.
+            if change?.kind != .volume { output = Self.outputSymbol() }
+            value.output = output
+        }
         if change != value {
             withAnimation(.spring(response: change == nil ? 0.35 : 0.2, dampingFraction: 0.85)) { change = value }
         }
@@ -224,6 +245,7 @@ final class LevelService: ObservableObject {
     private func followOutput() {
         stopFollowing()
         quietUntil = Date().addingTimeInterval(1.5)
+        output = Self.outputSymbol() // The bar may be showing while the output changes.
         guard let device = EqualizerService.defaultOutput() else { return }
         let listener: AudioObjectPropertyListenerBlock = { [weak self] _, _ in
             guard let self, self.enabled, Date() > self.quietUntil, let level = Volume.level(device) else { return }
