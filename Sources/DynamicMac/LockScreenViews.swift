@@ -2,12 +2,15 @@ import CoreText
 import SwiftUI
 
 /// Heights are fractions of the screen, from the top. macOS keeps the user picture and password field near the bottom,
-/// so everything ends above `fadeEnd`.
+/// so everything ends above `fadeEnd`, or leaves the `login` area open.
 enum LockLayout {
     static let playerSize = CGSize(width: 380, height: 116)
     static let playerCenter: CGFloat = 0.665
     static let fadeStart: CGFloat = 0.74
     static let fadeEnd: CGFloat = 0.81
+    /// Where macOS shows the user picture, name and password field: centered, from this height to the bottom.
+    static let loginTop: CGFloat = 0.8
+    static let loginWidth: CGFloat = 250
     /// Under macOS's own clock, when the cover doesn't replace it.
     static let glanceBelowClock: CGFloat = 0.29
 }
@@ -43,25 +46,50 @@ struct LockBackdropView: View {
             }
             .frame(width: size.width, height: size.height)
             .overlay(.black.opacity(0.3))
-            // Solid at the top, where it stands in for macOS's clock, and gone before the password field.
-            .mask(LinearGradient(stops: [.init(color: .black, location: LockLayout.fadeStart), .init(color: .clear, location: LockLayout.fadeEnd)],
-                                 startPoint: .top, endPoint: .bottom))
+            // Solid at the top, where it stands in for macOS's clock, and never over the password field.
+            .mask { if prefs.lyrics { fade } else { loginOpening(size) } }
             .clipped()
 
             VStack(spacing: 0) {
                 LockClock(height: size.height * 0.095)
                 LockGlance(model: model).padding(.top, size.height * 0.018)
                 Image(nsImage: art).resizable().scaledToFill()
-                    .frame(width: size.height * 0.27, height: size.height * 0.27)
+                    .frame(width: size.height * coverSize, height: size.height * coverSize)
                     .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
                     .shadow(color: .black.opacity(0.4), radius: 24, y: 10)
                     .padding(.top, size.height * 0.022)
-                LockLyrics(track: track, lyrics: model.lyrics, fontSize: size.height * 0.026)
-                    .frame(width: min(size.width * 0.6, 900), height: size.height * 0.085)
-                    .padding(.top, size.height * 0.008)
+                if prefs.lyrics {
+                    LockLyrics(track: track, lyrics: model.lyrics, fontSize: size.height * 0.026)
+                        .frame(width: min(size.width * 0.6, 900), height: size.height * 0.085)
+                        .padding(.top, size.height * 0.008)
+                }
             }
             .padding(.top, size.height * 0.055)
         }
+    }
+
+    /// Without lyrics the cover takes their space too.
+    private var coverSize: CGFloat { prefs.lyrics ? 0.27 : 0.36 }
+
+    private var fade: some View {
+        LinearGradient(stops: [.init(color: .black, location: LockLayout.fadeStart), .init(color: .clear, location: LockLayout.fadeEnd)],
+                       startPoint: .top, endPoint: .bottom)
+    }
+
+    /// The whole screen except a soft-edged opening for the login area. This window can only be above all of the
+    /// lock screen, so macOS's own controls show through a gap rather than on top.
+    private func loginOpening(_ size: CGSize) -> some View {
+        let feather: CGFloat = 26
+        return Rectangle()
+            .overlay(alignment: .top) {
+                // Runs past the bottom edge, so only its top and sides are soft.
+                RoundedRectangle(cornerRadius: 70, style: .continuous)
+                    .frame(width: LockLayout.loginWidth + feather * 2, height: size.height * (1 - LockLayout.loginTop) + 120)
+                    .blur(radius: feather)
+                    .offset(y: size.height * LockLayout.loginTop - feather)
+                    .blendMode(.destinationOut)
+            }
+            .compositingGroup()
     }
 }
 
