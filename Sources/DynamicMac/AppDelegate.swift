@@ -1,8 +1,9 @@
 import AppKit
 
-final class AppDelegate: NSObject, NSApplicationDelegate {
+final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var island: IslandController?
     private var statusItem: NSStatusItem?
+    private let updateItem = NSMenuItem(title: "", action: #selector(openSettings), keyEquivalent: "")
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         island = IslandController()
@@ -10,6 +11,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
         item.button?.image = Self.menuBarIcon
         let menu = NSMenu()
+        menu.delegate = self
+        updateItem.target = self
+        updateItem.isHidden = true
+        menu.addItem(updateItem)
         let settings = NSMenuItem(title: "Settings…", action: #selector(openSettings), keyEquivalent: ",")
         settings.target = self
         menu.addItem(settings)
@@ -17,6 +22,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         menu.addItem(NSMenuItem(title: "Quit DynamicMac", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q"))
         item.menu = menu
         statusItem = item
+    }
+
+    func menuNeedsUpdate(_ menu: NSMenu) {
+        let version = UpdateService.shared.available
+        updateItem.isHidden = version == nil
+        updateItem.title = "Update to \(version?.description ?? "")…"
     }
 
     /// A screen outline with the notch, matching the app icon. A template image, so macOS tints it for light and dark menu bars.

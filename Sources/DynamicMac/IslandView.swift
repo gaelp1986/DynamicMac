@@ -156,6 +156,8 @@ struct IslandView: View {
                 AudioDeviceCompact(service: model.audioDevice, notchHeight: model.notchSize.height)
             case .download:
                 DownloadCompact(downloads: model.downloads)
+            case .update:
+                UpdateCompact(version: model.updates.notice)
             case .capture:
                 CaptureCompact(service: model.capture)
             case .music:

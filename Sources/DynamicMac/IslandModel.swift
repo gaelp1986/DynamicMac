@@ -29,12 +29,13 @@ final class IslandModel: ObservableObject {
     let capture = CaptureService()
     let clipboard = ClipboardService.shared
     let downloads = DownloadService()
+    let updates = UpdateService.shared
 
     private var powerChangeHide: DispatchWorkItem?
     private var heldOpenUntil = Date.distantPast
     private var subscriptions: Set<AnyCancellable> = []
 
-    /// DYNAMICMAC_DEMO=expanded|compact|drop|lyrics|airpods|level|shelf|capture|more shows sample content, for working on the UI.
+    /// DYNAMICMAC_DEMO=expanded|compact|drop|lyrics|airpods|level|shelf|capture|more|update shows sample content, for working on the UI.
     private let demo = ProcessInfo.processInfo.environment["DYNAMICMAC_DEMO"]
 
     init() {
@@ -59,6 +60,7 @@ final class IslandModel: ObservableObject {
         shelf.objectWillChange.sink { [weak self] in self?.objectWillChange.send() }.store(in: &subscriptions)
         clipboard.objectWillChange.sink { [weak self] in self?.objectWillChange.send() }.store(in: &subscriptions)
         downloads.objectWillChange.sink { [weak self] in self?.objectWillChange.send() }.store(in: &subscriptions)
+        updates.objectWillChange.sink { [weak self] in self?.objectWillChange.send() }.store(in: &subscriptions)
         capture.objectWillChange.sink { [weak self] in self?.objectWillChange.send() }.store(in: &subscriptions)
         levels.objectWillChange.sink { [weak self] in self?.objectWillChange.send() }.store(in: &subscriptions)
 
@@ -74,6 +76,7 @@ final class IslandModel: ObservableObject {
             if demo == "shelf" { shelf.add(["/System/Applications/Music.app", "/System/Applications/Notes.app", "/etc/hosts"].map(URL.init(fileURLWithPath:))) }
             if demo == "more" { clipboard.showDemo(); downloads.showDemo(); countdown.startFocus() }
             if demo == "capture" { capture.showDemo(); music.stop() }
+            if demo == "update" { updates.showDemo() }
             if demo == "level" { levels.showDemo() }
         } else {
             // The hook runs whatever the island shows, so keep its script in step with this version.
@@ -109,6 +112,8 @@ final class IslandModel: ObservableObject {
         prefs.$clipboard.removeDuplicates().sink { [weak self] in self?.clipboard.setEnabled($0) }
             .store(in: &subscriptions)
         prefs.$downloads.removeDuplicates().sink { [weak self] in self?.downloads.setEnabled($0) }
+            .store(in: &subscriptions)
+        prefs.$updateCheck.removeDuplicates().sink { [weak self] in self?.updates.setEnabled($0) }
             .store(in: &subscriptions)
         prefs.$capture.removeDuplicates().sink { [weak self] in self?.capture.setEnabled($0) }
             .store(in: &subscriptions)
@@ -192,13 +197,14 @@ final class IslandModel: ObservableObject {
     /// Volume and brightness top everything: they answer a key being pressed right now.
     /// The microphone or camera shows over the rest for a moment when it starts, then only above music,
     /// since a call can go on for an hour.
-    enum Compact { case none, level, power, audioDevice, capture, countdown, calendar, download, claude, music }
+    enum Compact { case none, level, power, audioDevice, capture, update, countdown, calendar, download, claude, music }
 
     var compact: Compact {
         if levels.change != nil { return .level }
         if showsPowerChange, prefs.showBattery { return .power }
         if prefs.airPods, audioDevice.popup != nil { return .audioDevice }
         if prefs.capture, capture.justStarted, capture.current.isActive { return .capture }
+        if updates.notice != nil { return .update } // A few seconds, once per version.
         if countdown.isActive, prefs.showTimer { return .countdown }
         if prefs.showCalendar, calendar.imminent != nil { return .calendar }
         if downloads.isActive { return .download }
@@ -220,7 +226,7 @@ final class IslandModel: ObservableObject {
         case .capture: capture.current.mic && capture.current.camera ? 54 : 40
         case .power, .countdown, .calendar, .claude: 58
         case .audioDevice: 64
-        case .level: 82
+        case .level, .update: 82
         }
         let below: CGFloat = compact == .audioDevice ? AudioDeviceCompact.extraHeight : 0
         return CGSize(width: notchSize.width + wing * 2, height: notchSize.height + below)

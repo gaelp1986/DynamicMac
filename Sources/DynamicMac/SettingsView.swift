@@ -256,6 +256,8 @@ struct SettingsView: View {
                 if let error = model.claudeError { Text(error).foregroundStyle(.red) }
             }
 
+            UpdateSection(prefs: prefs, updates: .shared)
+
             Section("About") {
                 LabeledContent("Version", value: model.version)
                 LabeledContent("Source") {

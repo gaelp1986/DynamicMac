@@ -2,7 +2,7 @@ import Combine
 import Foundation
 
 /// Every user setting, saved in UserDefaults. Features read their own switch; the settings window edits them all.
-/// Anything that sends data off the Mac (lyrics, weather) is off until the user turns it on.
+/// Anything that sends data off the Mac (lyrics, weather) is off until the user turns it on. The update check sends none.
 final class Preferences: ObservableObject {
     static let shared = Preferences()
 
@@ -32,6 +32,9 @@ final class Preferences: ObservableObject {
     @Published var weather: Bool { didSet { save(weather, "weather") } }
     /// "C" or "F".
     @Published var temperatureUnit: String { didSet { save(temperatureUnit, "temperatureUnit") } }
+
+    /// Asks GitHub for the latest version about once a day.
+    @Published var updateCheck: Bool { didSet { save(updateCheck, "updateCheck") } }
 
     // Feel.
     @Published var haptics: Bool { didSet { save(haptics, "haptics") } }
@@ -90,6 +93,7 @@ final class Preferences: ObservableObject {
         lyrics = bool("lyrics", false)
         weather = bool("weather", false)
         temperatureUnit = string("temperatureUnit", Locale.current.measurementSystem == .us ? "F" : "C")
+        updateCheck = bool("updateCheck", true)
         haptics = bool("haptics", true)
         swipeToSkip = bool("swipeToSkip", true)
         shortcuts = ShortcutAction.sanitized(defaults.dictionary(forKey: "shortcuts"))

@@ -28,6 +28,7 @@ For people who don't want to pay for [Canopy](https://getcanopy.pro/) :)
 - **Claude Code:** while Claude Code works, the elapsed time beside the notch, plus the project, the tool it is running and a live token count in the open island. A hand shows when it needs your OK, and a check when it is done
 - **Lock screen (off by default):** the player, weather, battery and headphones on the lock screen. With full-screen album art on, the cover fills the screen with a glass clock, and the lyrics light up word by word (most songs only have timings per line, so the words in between are estimated). With lyrics off, the cover fills the whole screen, and is see-through around the login area. The password field always shows, and typing always goes to macOS. This uses private macOS calls, so an update could break it
 - **Equalizer (off by default):** five bands for each app, or one setting for all the others, with presets such as Bass Boost, Vocal and Night. Headphones can have their own settings. macOS asks for System Audio Recording, which it needs to change an app's sound; nothing is recorded or sent. Needs macOS 14.2
+- **Update check:** about once a day DynamicMac asks GitHub for the latest version. A new one shows in the notch for a few seconds, once, and stays in the menu and Settings. The request says nothing about you, though GitHub sees your IP address, as with any web request. Nothing is downloaded or installed by itself, and you can turn it off
 - **Black or Liquid Glass:** the island can be black or Liquid Glass, open or closed. A slider runs from frosted, through clear glass, to see-through, where the screen behind stays readable with only a light tint. With nothing to show, the island stays hidden behind the notch
 
 Focus modes are not shown: macOS gives other apps no public way to tell which Focus is on.
@@ -73,6 +74,7 @@ Hover over the notch to open it. The notch icon in the menu bar has Settings (‚å
 - set keyboard shortcuts
 - turn haptics and swipe to skip on or off
 - pick the display: the one with the notch, or the one with the menu bar
+- check for updates, or turn the daily check off
 - turn on Launch at Login, and add or remove the Claude Code hook
 
 Changes apply at once. Hiding a part also stops the work behind it: with Music off the Now Playing helper isn't running, with Calendar off nothing is read, and with Claude Code off its sessions aren't followed. The only permission asked for at first launch is calendar access; if you decline, the island links to the right pane in System Settings. Location access is asked for only if you turn on weather, System Audio Recording only if you use the equalizer, and Accessibility only if you show volume and brightness.
@@ -98,6 +100,7 @@ Everything is in `Sources/DynamicMac`:
 - `CaptureService.swift`, `CaptureViews.swift`: the microphone and camera indicator
 - `ClipboardService.swift`: the clipboard history. macOS has no notification for copies, so it reads a counter once a second, and not while the displays sleep
 - `DownloadService.swift`: download progress, from the reports browsers give macOS
+- `UpdateService.swift`: the daily update check
 - `SoundOutput.swift`: tells headphones, earbuds and speakers apart
 - `Cover.swift`: cover art and its colors
 - `LyricsService.swift`, `LRC.swift` and `LyricsView.swift`: synced lyrics. The service asks LRCLIB over https with no cookies or cache, caps the answer's size and keeps results in memory; it sets one timer for the next line and stops while the island is closed
