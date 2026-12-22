@@ -8,6 +8,9 @@ final class SettingsModel: ObservableObject {
     @Published private(set) var loginError: String?
     @Published private(set) var claudeHookInstalled = ClaudeHooks.isInstalled
     @Published private(set) var claudeError: String?
+    /// The app whose equalizer is being edited; "" is every app without its own.
+    @Published var equalizerApp = Equalizer.everythingElse
+    @Published private(set) var equalizerApps: [(id: String, name: String)] = []
 
     /// Both can change elsewhere: Login Items in System Settings, or someone editing ~/.claude/settings.json.
     func refresh() {
@@ -15,6 +18,18 @@ final class SettingsModel: ObservableObject {
         if status != loginStatus { loginStatus = status }
         let installed = ClaudeHooks.isInstalled
         if installed != claudeHookInstalled { claudeHookInstalled = installed }
+        refreshEqualizerApps()
+    }
+
+    /// Apps that can play sound now, plus those with settings of their own.
+    func refreshEqualizerApps() {
+        var apps = EqualizerService.audibleApps()
+        for id in Preferences.shared.equalizerGains.keys where !id.isEmpty && !apps.contains(where: { $0.id == id }) {
+            let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: id)
+            apps.append((id, url.map { FileManager.default.displayName(atPath: $0.path).replacingOccurrences(of: ".app", with: "") } ?? id))
+        }
+        equalizerApps = apps.sorted { $0.name.localizedCompare($1.name) == .orderedAscending }
+        if !equalizerApp.isEmpty, !apps.contains(where: { $0.id == equalizerApp }) { equalizerApp = Equalizer.everythingElse }
     }
 
     func setLaunchAtLogin(_ on: Bool) {
@@ -108,6 +123,21 @@ struct SettingsView: View {
                 .disabled(prefs.islandStyle != "glass")
             }
 
+            Section("Lock screen") {
+                Toggle(isOn: $prefs.lockScreen) {
+                    Text("Show on the lock screen")
+                    Text("The player, weather, battery and headphones. Anyone near your Mac can see them and control the music")
+                }
+                Toggle(isOn: $prefs.lockArt) {
+                    Text("Full-screen album art")
+                    Text(prefs.lyrics ? "The cover fills the screen, with the lyrics lighting up word by word"
+                                      : "The cover fills the screen. Turn on Lyrics above to see them here too")
+                }
+                .disabled(!prefs.lockScreen)
+            }
+
+            EqualizerSection(prefs: prefs, model: model, service: .shared)
+
             Section("Feel") {
                 Toggle("Haptics", isOn: $prefs.haptics)
                 Toggle(isOn: $prefs.swipeToSkip) {
@@ -157,6 +187,84 @@ struct SettingsView: View {
         }
         .formStyle(.grouped)
         .frame(minWidth: 440, idealWidth: 460, minHeight: 360, idealHeight: 640)
+    }
+}
+
+/// Five sliders for one app at a time, or for every app without settings of its own.
+private struct EqualizerSection: View {
+    @ObservedObject var prefs: Preferences
+    @ObservedObject var model: SettingsModel
+    @ObservedObject var service: EqualizerService
+
+    var body: some View {
+        let app = model.equalizerApp
+        let own = prefs.equalizerGains[app]
+        Section {
+            Toggle(isOn: $prefs.equalizer) {
+                Text("Equalizer")
+                Text("Changes how each app sounds. macOS asks for System Audio Recording, which this needs; nothing is recorded")
+            }
+            if prefs.equalizer {
+                status
+                Picker("App", selection: $model.equalizerApp) {
+                    Text("All other apps").tag(Equalizer.everythingElse)
+                    ForEach(model.equalizerApps, id: \.id) { Text($0.name).tag($0.id) }
+                }
+                ForEach(Array(Equalizer.bands.enumerated()), id: \.offset) { band, name in
+                    LabeledContent(name) {
+                        HStack {
+                            Slider(value: gain(app, band), in: Equalizer.range) { Text(name) }
+                                .labelsHidden()
+                            Text(String(format: "%+.0f dB", shown(app)[band].rounded() + 0)) // + 0 turns "-0" into "+0".
+                                .monospacedDigit().foregroundStyle(.secondary).frame(width: 52, alignment: .trailing)
+                        }
+                    }
+                }
+                HStack {
+                    if !app.isEmpty, own == nil {
+                        Text("Uses the settings of All other apps until you change it").font(.footnote).foregroundStyle(.secondary)
+                    }
+                    Spacer()
+                    Button("Reset") { prefs.equalizerGains[app] = nil }.disabled(own == nil)
+                }
+            }
+        } header: {
+            Text("Equalizer")
+        }
+    }
+
+    private func shown(_ app: String) -> [Double] {
+        prefs.equalizerGains[app] ?? prefs.equalizerGains[Equalizer.everythingElse] ?? Equalizer.flat
+    }
+
+    private func gain(_ app: String, _ band: Int) -> Binding<Double> {
+        Binding(get: { shown(app)[band] }, set: { value in
+            var gains = shown(app)
+            gains[band] = value.rounded() // Whole decibels, so there are few steps while dragging.
+            if prefs.equalizerGains[app] != gains { prefs.equalizerGains[app] = gains }
+        })
+    }
+
+    @ViewBuilder private var status: some View {
+        switch service.status {
+        case .listening:
+            HStack {
+                Text("Waiting to hear sound. If something is playing, allow DynamicMac under System Audio Recording Only.")
+                    .font(.callout).foregroundStyle(.secondary)
+                Spacer()
+                Button("Open Settings") {
+                    if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture") {
+                        NSWorkspace.shared.open(url)
+                    }
+                }
+            }
+        case .failed:
+            Text("macOS wouldn't let the equalizer use this sound output, so apps sound as usual.").font(.callout).foregroundStyle(.secondary)
+        case .unsupported:
+            Text("The equalizer needs macOS 14.2 or later.").font(.callout).foregroundStyle(.secondary)
+        case .off, .idle, .working:
+            EmptyView()
+        }
     }
 }
 

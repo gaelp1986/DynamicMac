@@ -75,6 +75,20 @@ final class AudioDeviceService: ObservableObject {
                                  battery: HeadphoneBattery(left: 80, right: 75, case: 55))
     }
 
+    /// The Bluetooth headphones in use right now, with their battery. Read on demand, for the lock screen.
+    func headphones() -> AudioDevicePopup? {
+        guard started else { return popup } // Only a demo has one without starting.
+        guard let tracked, trackedLostOutputAt == nil else { return nil }
+        var result = AudioDevicePopup(kind: .connected, name: tracked.name, symbol: symbols[tracked.name]
+            ?? Self.symbol(productID: Self.productID(modelUID: tracked.modelUID), name: tracked.name))
+        if let info = IOPSCopyPowerSourcesInfo()?.takeRetainedValue(),
+           let list = IOPSCopyPowerSourcesList(info)?.takeRetainedValue() as? [CFTypeRef] {
+            let sources = list.compactMap { IOPSGetPowerSourceDescription(info, $0)?.takeUnretainedValue() as? [String: Any] }
+            result.battery = Self.battery(from: sources, address: Self.bluetoothAddress(uid: tracked.uid), name: tracked.name).0
+        }
+        return result
+    }
+
     // MARK: Events
 
     private func outputChanged() {

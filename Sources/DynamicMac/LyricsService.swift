@@ -7,11 +7,13 @@ import Foundation
 /// at most once per song, and never for ads.
 ///
 /// Nothing runs while the island is closed: lyrics are not shown there (the wings beside the notch are
-/// too narrow for a line), so there is no timer and no request. While open, one timer waits for the next
+/// too narrow for a line), so there is no timer and no request. While open, or on the lock screen, one timer waits for the next
 /// line and is set again whenever the track's state changes (play, pause, seek, skip).
 final class LyricsService: ObservableObject {
     /// The line being sung, or nil to show the artist (no lyrics, an instrumental gap, before the first line).
-    @Published private(set) var line: String?
+    var line: String? { sung?.text }
+    /// The same line with its word timings, for the lock screen.
+    @Published private(set) var sung: SungLine?
 
     /// Copies of what the publishers last sent, since @Published sends before the property changes.
     private var track: Track?
@@ -81,7 +83,7 @@ final class LyricsService: ObservableObject {
             }
         }
         let plan = LRC.plan(lines, at: track.position(at: Date()), playing: track.isPlaying)
-        setLine(plan.index.map { lines[$0].text }.flatMap { $0.isEmpty ? nil : $0 })
+        setLine(plan.index.flatMap { SungLine(lines, at: $0, songEnd: track.duration) })
         guard let wait = plan.wait else { return }
         let next = Timer(timeInterval: wait, repeats: false) { [weak self] _ in self?.update() }
         next.tolerance = 0.05
@@ -89,8 +91,8 @@ final class LyricsService: ObservableObject {
         timer = next
     }
 
-    private func setLine(_ value: String?) {
-        if line != value { line = value }
+    private func setLine(_ value: SungLine?) {
+        if sung != value { sung = value }
     }
 
     /// LRCLIB matches on length (within 2 s), so a song without a known length is not worth asking about.

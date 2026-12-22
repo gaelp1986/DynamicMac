@@ -17,6 +17,7 @@ final class FirstMouseHostingView<Content: View>: NSHostingView<Content> {
 /// Owns the window: where it sits, when it expands, and when it takes clicks.
 final class IslandController {
     private let model = IslandModel()
+    private let lockScreen: LockScreenController
     private let panel: IslandPanel
     private var screenFrame: NSRect = .zero
     private var monitors: [Any] = []
@@ -28,6 +29,7 @@ final class IslandController {
     init() {
         panel = IslandPanel(contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel],
                             backing: .buffered, defer: false)
+        lockScreen = LockScreenController(model: model)
         panel.isOpaque = false
         panel.backgroundColor = .clear
         panel.hasShadow = false

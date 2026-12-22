@@ -35,6 +35,16 @@ final class Preferences: ObservableObject {
     /// 0 is frosted and dark, 1 is as clear as the glass gets.
     @Published var glassTransparency: Double { didSet { save(glassTransparency, "glassTransparency") } }
 
+    // Lock screen. Off by default: anyone walking past sees it.
+    @Published var lockScreen: Bool { didSet { save(lockScreen, "lockScreen") } }
+    /// The album cover fills the lock screen while music plays.
+    @Published var lockArt: Bool { didSet { save(lockArt, "lockArt") } }
+
+    // Equalizer. Off by default: it needs the System Audio Recording permission.
+    @Published var equalizer: Bool { didSet { save(equalizer, "equalizer") } }
+    /// Gains in dB for each band by app bundle ID; "" is every app without its own.
+    @Published var equalizerGains: [String: [Double]] { didSet { save(equalizerGains, "equalizerGains") } }
+
     private let defaults: UserDefaults
 
     init(defaults: UserDefaults = .standard) {
@@ -56,6 +66,10 @@ final class Preferences: ObservableObject {
         swipeToSkip = bool("swipeToSkip", true)
         display = string("display", "notch")
         islandStyle = string("islandStyle", "black")
+        lockScreen = bool("lockScreen", false)
+        lockArt = bool("lockArt", true)
+        equalizer = bool("equalizer", false)
+        equalizerGains = Equalizer.sanitized(defaults.dictionary(forKey: "equalizerGains"))
         let transparency = defaults.object(forKey: "glassTransparency") == nil ? 0.5 : defaults.double(forKey: "glassTransparency")
         glassTransparency = transparency.isFinite ? min(max(transparency, 0), 1) : 0.5
     }

@@ -20,6 +20,8 @@
 	<string>14.0</string>
 	<key>LSUIElement</key>
 	<true/>
+	<key>NSAudioCaptureUsageDescription</key>
+	<string>DynamicMac's equalizer changes how your apps sound. The sound is never recorded or sent anywhere.</string>
 	<key>NSCalendarsFullAccessUsageDescription</key>
 	<string>DynamicMac shows your next event in the notch.</string>
 	<key>NSCalendarsUsageDescription</key>

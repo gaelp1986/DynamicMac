@@ -23,6 +23,7 @@ final class IslandModel: ObservableObject {
     let lyrics = LyricsService()
     let swipe = SwipeToSkip()
     let audioDevice = AudioDeviceService()
+    let lock = LockScreenModel()
 
     private var powerChangeHide: DispatchWorkItem?
     private var heldOpenUntil = Date.distantPast
@@ -40,7 +41,9 @@ final class IslandModel: ObservableObject {
         battery.onPowerSourceChange = { [weak self] in if self?.prefs.showBattery == true { self?.flashPowerChange() } }
         calendar.onEventStart = { [weak self] in self?.holdOpen(for: 6) }
         // Other demos leave lyrics out: their sample song must never be looked up on LRCLIB.
-        if demo == nil || demo == "lyrics" { lyrics.start(music: music, expanded: $expanded.eraseToAnyPublisher()) }
+        if demo == nil || demo == "lyrics" { 
+            lyrics.start(music: music, expanded: $expanded.combineLatest(lock.$showsLyrics).map { $0 || $1 }.eraseToAnyPublisher())
+        }
         swipe.onSkip = { [weak self] in $0 == .next ? self?.music.next() : self?.music.previous() }
         // `size` depends on these, so views observing the model must refresh with them.
         Publishers.Merge5(music.objectWillChange, countdown.objectWillChange, calendar.objectWillChange,
@@ -82,6 +85,9 @@ final class IslandModel: ObservableObject {
             .store(in: &subscriptions)
         // A hidden timer could not be paused or cancelled, so it should not ring later either.
         prefs.$showTimer.removeDuplicates().sink { [weak self] in if !$0 { self?.countdown.cancel() } }
+            .store(in: &subscriptions)
+        prefs.$equalizer.removeDuplicates().combineLatest(prefs.$equalizerGains.removeDuplicates())
+            .sink { EqualizerService.shared.update(enabled: $0, gains: $1) }
             .store(in: &subscriptions)
         prefs.$airDrop.removeDuplicates().sink { [weak self] in if !$0 { self?.setDropping(false) } }
             .store(in: &subscriptions)

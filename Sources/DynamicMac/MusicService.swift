@@ -111,6 +111,9 @@ final class MusicService: ObservableObject {
         return cache
     }()
     private var isDemo = false
+    /// The current song's cover as the player sent it, still compressed. The lock screen decodes it large;
+    /// keeping large pictures for every song would cost far more memory.
+    private var original: (key: NSString, data: Data)?
 
     private var observing = false
 
@@ -218,9 +221,11 @@ final class MusicService: ObservableObject {
         let generation = artworkGeneration.withLock { $0 += 1; return $0 }
         artworkQueue.async { [weak self] in
             guard let self, self.artworkGeneration.withLock({ $0 }) == generation else { return }
-            let loaded = Data(base64Encoded: base64).flatMap(Self.thumbnail)
+            let data = Data(base64Encoded: base64)
+            let loaded = data.flatMap { Self.decode($0, maxSize: 256) }.map(Cover.init)
             DispatchQueue.main.async {
-                guard let loaded else { return }
+                guard let data, let loaded else { return }
+                self.original = data.count <= 4_000_000 ? (song.coverKey, data) : nil
                 self.covers.setObject(loaded, forKey: song.coverKey)
                 // The current state, since the duration may have come in while this decoded.
                 guard let current = self.track, song.isSameSong(as: current), current.mayShowCover else { return }
@@ -250,15 +255,25 @@ final class MusicService: ObservableObject {
         cover = cached
     }
 
-    func showDemo() {
+    /// The current cover, large. Nil when there is none, it is an ad's, or it may belong to the previous song.
+    func largeCover(maxSize: Int, completion: @escaping (CGImage?) -> Void) {
+        guard let track, track.mayShowCover, cover != nil, let original, original.key == track.coverKey else { return completion(nil) }
+        artworkQueue.async {
+            let image = Self.decode(original.data, maxSize: maxSize)
+            DispatchQueue.main.async { completion(image) }
+        }
+    }
+
+    func showDemo(cover: Cover? = nil) {
         isDemo = true
+        self.cover = cover
         track = Track(app: SourceApp.resolve(bundleID: "com.apple.Music", pid: 0), title: "Midnight Drive",
                       artist: "Sample Artist", album: "Demo", duration: 214, position: 71, isPlaying: true,
                       fetchedAt: Date())
     }
 
     /// Checks the dimensions before decoding: a tiny file can expand to gigabytes.
-    private static func thumbnail(_ data: Data) -> Cover? {
+    private static func decode(_ data: Data, maxSize: Int) -> CGImage? {
         guard let source = CGImageSourceCreateWithData(data as CFData, nil),
               let info = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any],
               let width = info[kCGImagePropertyPixelWidth] as? Int, width <= 8000,
@@ -267,8 +282,8 @@ final class MusicService: ObservableObject {
                   kCGImageSourceCreateThumbnailFromImageAlways: true,
                   kCGImageSourceCreateThumbnailWithTransform: true,
                   kCGImageSourceShouldCacheImmediately: true,
-                  kCGImageSourceThumbnailMaxPixelSize: 256,
+                  kCGImageSourceThumbnailMaxPixelSize: maxSize,
               ] as CFDictionary) else { return nil }
-        return Cover(image)
+        return image
     }
 }

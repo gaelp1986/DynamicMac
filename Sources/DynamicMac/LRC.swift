@@ -5,6 +5,41 @@ struct LyricLine: Equatable {
     let time: TimeInterval
     /// Empty for an instrumental gap.
     let text: String
+    /// When each word starts, for the few songs whose lyrics say so.
+    var words: [TimeInterval]? = nil
+}
+
+/// The line being sung, with a start for each of its words.
+struct SungLine: Equatable {
+    let text: String
+    let start: TimeInterval
+    /// In song time, one per space-separated word.
+    let words: [TimeInterval]
+    /// The line after it, if it has words.
+    let next: String?
+
+    init?(_ lines: [LyricLine], at index: Int, songEnd: TimeInterval) {
+        let line = lines[index]
+        guard !line.text.isEmpty else { return nil }
+        text = line.text
+        start = line.time
+        let end = index + 1 < lines.count ? lines[index + 1].time : songEnd
+        words = line.words ?? Self.estimate(line.text, start: line.time, end: end)
+        next = index + 1 < lines.count && !lines[index + 1].text.isEmpty ? lines[index + 1].text : nil
+    }
+
+    /// Most synced lyrics only time whole lines. Longer words take longer to sing, so the line's time is shared out
+    /// by length, but at no slower than a slow singer's pace, since a long gap after a line is usually a pause.
+    static func estimate(_ text: String, start: TimeInterval, end: TimeInterval) -> [TimeInterval] {
+        let lengths = text.split(separator: " ").map { Double($0.count + 2) }
+        let total = lengths.reduce(0, +)
+        let span = min(max(end - start, 0) * 0.92, total * 0.11)
+        var sung = 0.0
+        return lengths.map { length in
+            defer { sung += length }
+            return start + span * sung / max(total, 1)
+        }
+    }
 }
 
 /// Synced lyrics in the LRC format: "[01:23.45]Words", possibly with several timestamps on a line,
@@ -32,12 +67,15 @@ enum LRC {
             }
             guard !times.isEmpty else { continue }
             let text = clean(rest)
-            for time in times where lines.count < maxLines { lines.append(LyricLine(time: time, text: text)) }
+            // A repeated line has one set of word times, which only fits its first use.
+            let words = times.count == 1 ? wordTimes(rest, count: text.split(separator: " ").count, from: times[0]) : nil
+            for time in times where lines.count < maxLines { lines.append(LyricLine(time: time, text: text, words: words)) }
             if lines.count >= maxLines { break }
         }
         // A positive offset shows the words earlier. The sort keeps file order for lines with the same time.
         return lines.enumerated()
-            .map { (index: $0.offset, line: LyricLine(time: max(0, $0.element.time - offset), text: $0.element.text)) }
+            .map { (index: $0.offset, line: LyricLine(time: max(0, $0.element.time - offset), text: $0.element.text,
+                                                          words: $0.element.words?.map { max(0, $0 - offset) })) }
             .sorted { ($0.line.time, $0.index) < ($1.line.time, $1.index) }
             .map(\.line)
     }
@@ -79,6 +117,20 @@ enum LRC {
         if digits.first == "-" || digits.first == "+" { digits = digits.dropFirst() }
         guard (1...6).contains(digits.count), digits.allSatisfy(\.isASCIIDigit), let value = Double(String(digits)) else { return nil }
         return negative ? -value : value
+    }
+
+    /// The times in "<00:12.00>Hello <00:12.40>world", or nil unless every word has one and they go forward.
+    private static func wordTimes(_ text: Substring, count: Int, from start: TimeInterval) -> [TimeInterval]? {
+        guard count > 0, text.contains("<") else { return nil }
+        var times: [TimeInterval] = []
+        for part in text.split(separator: "<") {
+            guard let close = part.firstIndex(of: ">") else { continue }
+            guard let time = timestamp(part[..<close]) else { return nil }
+            let words = part[part.index(after: close)...].split(separator: " ").count
+            if words == 1 { times.append(time) } else if words > 1 { return nil }
+        }
+        guard times.count == count, times[0] >= start - 1, zip(times, times.dropFirst()).allSatisfy({ $0 <= $1 }) else { return nil }
+        return times
     }
 
     /// Drops word timings and control characters, and caps the length.

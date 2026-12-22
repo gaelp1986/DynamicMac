@@ -4,5 +4,9 @@ import PackageDescription
 let package = Package(
     name: "DynamicMac",
     platforms: [.macOS(.v14)],
-    targets: [.executableTarget(name: "DynamicMac")]
+    targets: [
+        // The equalizer's sound processing. In C because it runs on the audio thread, where Swift may allocate or lock.
+        .target(name: "EQCore", cSettings: [.unsafeFlags(["-O2"])], linkerSettings: [.linkedFramework("CoreAudio")]),
+        .executableTarget(name: "DynamicMac", dependencies: ["EQCore"]),
+    ]
 )
