@@ -26,12 +26,13 @@ final class IslandModel: ObservableObject {
     let audioDevice = AudioDeviceService()
     let lock = LockScreenModel()
     let levels = LevelService.shared
+    let capture = CaptureService()
 
     private var powerChangeHide: DispatchWorkItem?
     private var heldOpenUntil = Date.distantPast
     private var subscriptions: Set<AnyCancellable> = []
 
-    /// DYNAMICMAC_DEMO=expanded|compact|drop|lyrics|airpods|level|shelf shows sample content, for working on the UI.
+    /// DYNAMICMAC_DEMO=expanded|compact|drop|lyrics|airpods|level|shelf|capture shows sample content, for working on the UI.
     private let demo = ProcessInfo.processInfo.environment["DYNAMICMAC_DEMO"]
 
     init() {
@@ -54,6 +55,7 @@ final class IslandModel: ObservableObject {
             .store(in: &subscriptions)
         audioDevice.objectWillChange.sink { [weak self] in self?.objectWillChange.send() }.store(in: &subscriptions)
         shelf.objectWillChange.sink { [weak self] in self?.objectWillChange.send() }.store(in: &subscriptions)
+        capture.objectWillChange.sink { [weak self] in self?.objectWillChange.send() }.store(in: &subscriptions)
         levels.objectWillChange.sink { [weak self] in self?.objectWillChange.send() }.store(in: &subscriptions)
 
         if let demo {
@@ -66,6 +68,7 @@ final class IslandModel: ObservableObject {
             if demo == "drop" { setDropping(true) }
             if demo == "airpods" { audioDevice.showDemo() }
             if demo == "shelf" { shelf.add(["/System/Applications/Music.app", "/System/Applications/Notes.app", "/etc/hosts"].map(URL.init(fileURLWithPath:))) }
+            if demo == "capture" { capture.showDemo(); music.stop() }
             if demo == "level" { levels.showDemo() }
         } else {
             // The hook runs whatever the island shows, so keep its script in step with this version.
@@ -98,6 +101,8 @@ final class IslandModel: ObservableObject {
             .store(in: &subscriptions)
         ShortcutService.shared.onPress = { [weak self] in self?.perform($0) }
         prefs.$shortcuts.removeDuplicates().sink { ShortcutService.shared.update($0) }.store(in: &subscriptions)
+        prefs.$capture.removeDuplicates().sink { [weak self] in self?.capture.setEnabled($0) }
+            .store(in: &subscriptions)
         prefs.$levels.removeDuplicates().sink { [weak self] in self?.levels.setEnabled($0) }
             .store(in: &subscriptions)
         prefs.$airDrop.combineLatest(prefs.$shelf).map { $0 || $1 }.removeDuplicates()
@@ -173,15 +178,19 @@ final class IslandModel: ObservableObject {
     /// Headphones connecting tops all but the power flash: the user just put them in and looks for the
     /// answer, and it is gone in 4 seconds, while the rest are still there afterwards.
     /// Volume and brightness top everything: they answer a key being pressed right now.
-    enum Compact { case none, level, power, audioDevice, countdown, calendar, claude, music }
+    /// The microphone or camera shows over the rest for a moment when it starts, then only above music,
+    /// since a call can go on for an hour.
+    enum Compact { case none, level, power, audioDevice, capture, countdown, calendar, claude, music }
 
     var compact: Compact {
         if levels.change != nil { return .level }
         if showsPowerChange, prefs.showBattery { return .power }
         if prefs.airPods, audioDevice.popup != nil { return .audioDevice }
+        if prefs.capture, capture.justStarted, capture.current.isActive { return .capture }
         if countdown.isActive, prefs.showTimer { return .countdown }
         if prefs.showCalendar, calendar.imminent != nil { return .calendar }
         if prefs.showClaude, claude.shown != nil { return .claude }
+        if prefs.capture, capture.current.isActive { return .capture }
         if prefs.showMusic, music.track?.isPlaying == true { return .music }
         return .none
     }
@@ -195,6 +204,7 @@ final class IslandModel: ObservableObject {
         let wing: CGFloat = switch compact {
         case .none: 0
         case .music: 40
+        case .capture: capture.current.mic && capture.current.camera ? 54 : 40
         case .power, .countdown, .calendar, .claude: 58
         case .audioDevice: 64
         case .level: 82

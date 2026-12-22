@@ -132,6 +132,13 @@ struct SettingsView: View {
                 }
             }
 
+            Section("Privacy") {
+                Toggle(isOn: $prefs.capture) {
+                    Text("Microphone and camera")
+                    Text("Shows when an app is using them, and which app has the microphone. DynamicMac never opens either one")
+                }
+            }
+
             LevelSection(prefs: prefs, levels: .shared)
 
             Section {

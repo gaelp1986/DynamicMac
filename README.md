@@ -18,6 +18,7 @@ For people who don't want to pay for [Canopy](https://getcanopy.pro/) :)
 - **Calendar:** your next event with its time and a Join button for Zoom, Meet, Teams and FaceTime links, plus "in 5m" beside the notch shortly before it starts
 - **AirDrop:** drag files onto the notch and drop them to open the AirDrop picker
 - **Shelf:** drop files on the notch to keep them there, then drag them out later, one by one or all at once. It only remembers where the files are, so the originals stay put, dragging out makes a copy, and quitting empties it
+- **Microphone and camera:** an orange microphone or green camera beside the notch while an app uses one, with the icon of the app that has the microphone. macOS doesn't tell apps who is using the camera. DynamicMac only asks whether they are on and never opens either one, so it needs no permission
 - **Volume and brightness (off by default):** a bar in the notch instead of the macOS pop-up, with an icon for what is playing the sound: AirPods, AirPods Max, Beats, earbuds, headphones, HomePod or the speakers. This needs Accessibility access to take over those keys. DynamicMac asks macOS only for that kind of key event, so it never sees what you type. Without the access, volume still shows, next to macOS's own pop-up. Brightness uses a private macOS call, so an update could break it
 - **Weather (off by default):** the sky and temperature next to the date in the open island, with the day's high and low on hover. When you turn it on, macOS asks for location access; DynamicMac rounds your location to about 10 km (one decimal of latitude and longitude) and sends only that to [Open-Meteo](https://open-meteo.com/), a free service with no account, about every 30 minutes while the Mac is awake. Nothing else is sent and the location is never saved
 - **AirPods and headphones:** when Bluetooth headphones connect and become the sound output, the notch shows their icon, name and battery (each bud and the case for AirPods) for a few seconds, and "Disconnected" when they go. No Bluetooth permission needed
@@ -46,6 +47,7 @@ Hover over the notch to open it. The notch icon in the menu bar has Settings (‚å
 - show the player on the lock screen, with or without full-screen album art
 - turn on the equalizer and tune each app, or pick a preset
 - show volume and brightness in the notch
+- turn the microphone and camera indicator on or off
 - set keyboard shortcuts
 - turn haptics and swipe to skip on or off
 - pick the display: the one with the notch, or the one with the menu bar
@@ -71,6 +73,7 @@ Everything is in `Sources/DynamicMac`:
 - `DropViews.swift`: the AirDrop and shelf drop zones
 - `ShelfService.swift`, `ShelfViews.swift`: the shelf
 - `LevelService.swift`, `LevelViews.swift`: volume and brightness, and the keys for them
+- `CaptureService.swift`, `CaptureViews.swift`: the microphone and camera indicator
 - `SoundOutput.swift`: tells headphones, earbuds and speakers apart
 - `Cover.swift`: cover art and its colors
 - `LyricsService.swift`, `LRC.swift` and `LyricsView.swift`: synced lyrics. The service asks LRCLIB over https with no cookies or cache, caps the answer's size and keeps results in memory; it sets one timer for the next line and stops while the island is closed

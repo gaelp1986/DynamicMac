@@ -16,6 +16,8 @@ final class Preferences: ObservableObject {
     @Published var shelf: Bool { didSet { save(shelf, "shelf") } }
     @Published var airPods: Bool { didSet { save(airPods, "airPods") } }
 
+    /// The microphone and camera indicator.
+    @Published var capture: Bool { didSet { save(capture, "capture") } }
     /// Volume and brightness in the island. Off by default: replacing macOS's pop-up needs Accessibility access.
     @Published var levels: Bool { didSet { save(levels, "levels") } }
 
@@ -72,6 +74,7 @@ final class Preferences: ObservableObject {
         airDrop = bool("airDrop", true)
         shelf = bool("shelf", true)
         airPods = bool("airPods", true)
+        capture = bool("capture", true)
         levels = bool("levels", false)
         lyrics = bool("lyrics", false)
         weather = bool("weather", false)

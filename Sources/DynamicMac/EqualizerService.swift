@@ -220,12 +220,13 @@ final class EqualizerService: ObservableObject {
     }
 
     /// Browsers and web-based apps play from helper processes, so ask macOS which app is behind this one.
-    private static func app(of process: AudioObjectID) -> String? {
+    private static func app(of process: AudioObjectID) -> String? { runningApp(process)?.bundleIdentifier }
+
+    static func runningApp(_ process: AudioObjectID) -> NSRunningApplication? {
         guard let raw = uint32(process, kAudioProcessPropertyPID) else { return nil }
         let pid = pid_t(bitPattern: raw)
         let owner = responsiblePID.map { $0(pid) } ?? pid
-        return NSRunningApplication(processIdentifier: owner > 0 ? owner : pid)?.bundleIdentifier
-            ?? NSRunningApplication(processIdentifier: pid)?.bundleIdentifier
+        return [owner, pid].lazy.filter { $0 > 0 }.compactMap { NSRunningApplication(processIdentifier: $0) }.first { $0.bundleIdentifier != nil }
     }
 
     private static let responsiblePID: (@convention(c) (pid_t) -> pid_t)? = {
@@ -240,16 +241,19 @@ final class EqualizerService: ObservableObject {
         AudioObjectPropertyAddress(mSelector: selector, mScope: scope, mElement: kAudioObjectPropertyElementMain)
     }
 
-    private static func processes() -> [AudioObjectID] {
-        let system = AudioObjectID(kAudioObjectSystemObject)
-        var a = address(kAudioHardwarePropertyProcessObjectList), size: UInt32 = 0
-        guard AudioObjectGetPropertyDataSize(system, &a, 0, nil, &size) == noErr, size > 0 else { return [] }
+    static func processes() -> [AudioObjectID] { objects(AudioObjectID(kAudioObjectSystemObject), kAudioHardwarePropertyProcessObjectList) }
+
+    /// A property that lists other CoreAudio objects.
+    static func objects(_ id: AudioObjectID, _ selector: AudioObjectPropertySelector,
+                        scope: AudioObjectPropertyScope = kAudioObjectPropertyScopeGlobal) -> [AudioObjectID] {
+        var a = address(selector, scope: scope), size: UInt32 = 0
+        guard AudioObjectGetPropertyDataSize(id, &a, 0, nil, &size) == noErr, size > 0 else { return [] }
         var ids = [AudioObjectID](repeating: 0, count: Int(size) / MemoryLayout<AudioObjectID>.size)
-        guard AudioObjectGetPropertyData(system, &a, 0, nil, &size, &ids) == noErr else { return [] }
+        guard AudioObjectGetPropertyData(id, &a, 0, nil, &size, &ids) == noErr else { return [] }
         return Array(ids.prefix(Int(size) / MemoryLayout<AudioObjectID>.size))
     }
 
-    private static func ownProcess() -> AudioObjectID? {
+    static func ownProcess() -> AudioObjectID? {
         var a = address(kAudioHardwarePropertyTranslatePIDToProcessObject)
         var pid = getpid(), id = AudioObjectID(0), size = UInt32(MemoryLayout<AudioObjectID>.size)
         guard AudioObjectGetPropertyData(AudioObjectID(kAudioObjectSystemObject), &a, UInt32(MemoryLayout<pid_t>.size), &pid, &size, &id) == noErr,

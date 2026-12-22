@@ -153,6 +153,8 @@ struct IslandView: View {
                 ClaudeCompact(claude: claude)
             case .audioDevice:
                 AudioDeviceCompact(service: model.audioDevice, notchHeight: model.notchSize.height)
+            case .capture:
+                CaptureCompact(service: model.capture)
             case .music:
                 Artwork(image: music.cover?.image, size: 20, radius: 5)
                 Spacer()
@@ -171,10 +173,16 @@ struct IslandView: View {
                 if let change = model.levels.change {
                     LevelHeader(change: change).transition(.opacity)
                 } else {
-                    Text(Date(), format: .dateTime.weekday(.abbreviated).day().month(.abbreviated))
-                    WeatherGlance(weather: model.weather)
+                    // Left of the notch there is no room for the weather and the month.
+                    ViewThatFits(in: .horizontal) {
+                        dateAndWeather(.dateTime.weekday(.abbreviated).day().month(.abbreviated))
+                        dateAndWeather(.dateTime.weekday(.abbreviated).day())
+                        dateAndWeather(.dateTime.day())
+                    }
+                    .frame(width: (IslandModel.expandedWidth - 44 - model.notchSize.width) / 2 - 4, alignment: .leading)
                 }
                 Spacer()
+                if model.prefs.capture, model.capture.current.isActive { CaptureIcons(capture: model.capture.current).padding(.trailing, 4) }
                 if model.prefs.showBattery, let percent = battery.percent {
                     Text("\(percent)%")
                     Image(systemName: battery.symbol).foregroundStyle(battery.isPluggedIn ? .green : .white)
@@ -195,6 +203,14 @@ struct IslandView: View {
             Spacer(minLength: 0)
         }
         .padding(.horizontal, 22)
+    }
+
+    private func dateAndWeather(_ format: Date.FormatStyle) -> some View {
+        HStack {
+            Text(Date(), format: format)
+            WeatherGlance(weather: model.weather)
+        }
+        .fixedSize()
     }
 
     @ViewBuilder private func expandedRow(_ row: IslandModel.Row) -> some View {
