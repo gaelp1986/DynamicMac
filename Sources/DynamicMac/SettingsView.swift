@@ -21,6 +21,7 @@ final class SettingsModel: ObservableObject {
         let installed = ClaudeHooks.isInstalled
         if installed != claudeHookInstalled { claudeHookInstalled = installed }
         refreshEqualizerApps()
+        LevelService.shared.updateTap()
     }
 
     /// Apps that can play sound now, plus those with settings of their own.
@@ -85,6 +86,8 @@ struct SettingsView: View {
                     Text("Shows the name and battery when Bluetooth headphones connect")
                 }
             }
+
+            LevelSection(prefs: prefs, levels: .shared)
 
             Section {
                 Toggle(isOn: $prefs.lyrics) {
@@ -190,6 +193,35 @@ struct SettingsView: View {
         }
         .formStyle(.grouped)
         .frame(minWidth: 440, idealWidth: 460, minHeight: 360, idealHeight: 640)
+    }
+}
+
+private struct LevelSection: View {
+    @ObservedObject var prefs: Preferences
+    @ObservedObject var levels: LevelService
+
+    var body: some View {
+        Section("Volume and brightness") {
+            Toggle(isOn: Binding(get: { prefs.levels }, set: { on in
+                prefs.levels = on
+                if on, !levels.handlesKeys { LevelService.askForAccess() }
+            })) {
+                Text("Show in the notch")
+                Text("Replaces macOS's pop-up when you press the volume and brightness keys")
+            }
+            if prefs.levels, !levels.handlesKeys {
+                HStack {
+                    Text("To replace the pop-up, allow DynamicMac under Accessibility. It only receives the special keys, such as volume and brightness, never what you type. Until then, macOS's pop-up shows too.")
+                        .font(.callout).foregroundStyle(.secondary)
+                    Spacer()
+                    Button("Open Settings") {
+                        if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility") {
+                            NSWorkspace.shared.open(url)
+                        }
+                    }
+                }
+            }
+        }
     }
 }
 

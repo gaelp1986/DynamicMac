@@ -24,12 +24,13 @@ final class IslandModel: ObservableObject {
     let swipe = SwipeToSkip()
     let audioDevice = AudioDeviceService()
     let lock = LockScreenModel()
+    let levels = LevelService.shared
 
     private var powerChangeHide: DispatchWorkItem?
     private var heldOpenUntil = Date.distantPast
     private var subscriptions: Set<AnyCancellable> = []
 
-    /// DYNAMICMAC_DEMO=expanded|compact|drop|lyrics|airpods shows sample content, for working on the UI.
+    /// DYNAMICMAC_DEMO=expanded|compact|drop|lyrics|airpods|level shows sample content, for working on the UI.
     private let demo = ProcessInfo.processInfo.environment["DYNAMICMAC_DEMO"]
 
     init() {
@@ -51,6 +52,7 @@ final class IslandModel: ObservableObject {
             .sink { [weak self] in self?.objectWillChange.send() }
             .store(in: &subscriptions)
         audioDevice.objectWillChange.sink { [weak self] in self?.objectWillChange.send() }.store(in: &subscriptions)
+        levels.objectWillChange.sink { [weak self] in self?.objectWillChange.send() }.store(in: &subscriptions)
 
         if let demo {
             music.showDemo()
@@ -61,6 +63,7 @@ final class IslandModel: ObservableObject {
             if demo == "expanded" || demo == "drop" || demo == "lyrics" { holdOpen(for: .infinity) }
             if demo == "drop" { setDropping(true) }
             if demo == "airpods" { audioDevice.showDemo() }
+            if demo == "level" { levels.showDemo() }
         } else {
             // The hook runs whatever the island shows, so keep its script in step with this version.
             ClaudeHooks.refreshScriptIfInstalled()
@@ -89,6 +92,8 @@ final class IslandModel: ObservableObject {
         Publishers.CombineLatest4(prefs.$equalizer.removeDuplicates(), prefs.$equalizerGains.removeDuplicates(),
                                   prefs.$equalizerPerOutput.removeDuplicates(), prefs.$equalizerHeadphoneGains.removeDuplicates())
             .sink { EqualizerService.shared.update(enabled: $0, gains: $1, headphones: $2 ? $3 : nil) }
+            .store(in: &subscriptions)
+        prefs.$levels.removeDuplicates().sink { [weak self] in self?.levels.setEnabled($0) }
             .store(in: &subscriptions)
         prefs.$airDrop.removeDuplicates().sink { [weak self] in if !$0 { self?.setDropping(false) } }
             .store(in: &subscriptions)
@@ -137,9 +142,11 @@ final class IslandModel: ObservableObject {
     /// Claude Code comes next: its work is something the user is waiting on, unlike background music.
     /// Headphones connecting tops all but the power flash: the user just put them in and looks for the
     /// answer, and it is gone in 4 seconds, while the rest are still there afterwards.
-    enum Compact { case none, power, audioDevice, countdown, calendar, claude, music }
+    /// Volume and brightness top everything: they answer a key being pressed right now.
+    enum Compact { case none, level, power, audioDevice, countdown, calendar, claude, music }
 
     var compact: Compact {
+        if levels.change != nil { return .level }
         if showsPowerChange, prefs.showBattery { return .power }
         if prefs.airPods, audioDevice.popup != nil { return .audioDevice }
         if countdown.isActive, prefs.showTimer { return .countdown }
@@ -160,6 +167,7 @@ final class IslandModel: ObservableObject {
         case .music: 40
         case .power, .countdown, .calendar, .claude: 58
         case .audioDevice: 64
+        case .level: 82
         }
         let below: CGFloat = compact == .audioDevice ? AudioDeviceCompact.extraHeight : 0
         return CGSize(width: notchSize.width + wing * 2, height: notchSize.height + below)

@@ -15,6 +15,9 @@ final class Preferences: ObservableObject {
     @Published var airDrop: Bool { didSet { save(airDrop, "airDrop") } }
     @Published var airPods: Bool { didSet { save(airPods, "airPods") } }
 
+    /// Volume and brightness in the island. Off by default: replacing macOS's pop-up needs Accessibility access.
+    @Published var levels: Bool { didSet { save(levels, "levels") } }
+
     // Off by default: these ask a web service, sending the song or a rough location.
     @Published var lyrics: Bool { didSet { save(lyrics, "lyrics") } }
     @Published var weather: Bool { didSet { save(weather, "weather") } }
@@ -62,6 +65,7 @@ final class Preferences: ObservableObject {
         showClaude = bool("showClaude", true)
         airDrop = bool("airDrop", true)
         airPods = bool("airPods", true)
+        levels = bool("levels", false)
         lyrics = bool("lyrics", false)
         weather = bool("weather", false)
         temperatureUnit = string("temperatureUnit", Locale.current.measurementSystem == .us ? "F" : "C")

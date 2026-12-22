@@ -133,6 +133,8 @@ struct IslandView: View {
             switch model.compact {
             case .none:
                 EmptyView()
+            case .level:
+                LevelCompact(levels: model.levels)
             case .power:
                 Image(systemName: battery.isPluggedIn ? "bolt.fill" : "bolt.slash.fill")
                     .foregroundStyle(battery.isPluggedIn ? .green : .orange)
@@ -163,8 +165,12 @@ struct IslandView: View {
     private var expandedContent: some View {
         VStack(spacing: 0) {
             HStack {
-                Text(Date(), format: .dateTime.weekday(.abbreviated).day().month(.abbreviated))
-                WeatherGlance(weather: model.weather)
+                if let change = model.levels.change {
+                    LevelHeader(change: change).transition(.opacity)
+                } else {
+                    Text(Date(), format: .dateTime.weekday(.abbreviated).day().month(.abbreviated))
+                    WeatherGlance(weather: model.weather)
+                }
                 Spacer()
                 if model.prefs.showBattery, let percent = battery.percent {
                     Text("\(percent)%")
