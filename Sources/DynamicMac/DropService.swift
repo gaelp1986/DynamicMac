@@ -1,10 +1,17 @@
 import AppKit
 import UniformTypeIdentifiers
 
-/// Sends files dropped on the island through AirDrop.
+/// Takes files dropped on the island, for AirDrop or the shelf.
 final class DropService: ObservableObject {
-    /// A file drag is over the AirDrop zone.
-    @Published var isTargeted = false
+    enum Zone { case airDrop, shelf }
+
+    /// The zone a file drag is over.
+    @Published private(set) var target: Zone?
+
+    /// Moving from one zone to the other can report the new one before the old one ends.
+    func setTargeted(_ zone: Zone, _ on: Bool) {
+        if on { target = zone } else if target == zone { target = nil }
+    }
 
     static let airDropIcon = NSSharingService(named: .sendViaAirDrop)?.image
 
@@ -24,7 +31,7 @@ final class DropService: ObservableObject {
     func mouseUp() -> Bool {
         defer { pressCarriesFiles = nil }
         // The zone may vanish before SwiftUI reports the drag leaving it. Every click lands here, so publish only a change.
-        if isTargeted { isTargeted = false }
+        if target != nil { target = nil }
         return pressCarriesFiles == true
     }
 
@@ -38,7 +45,10 @@ final class DropService: ObservableObject {
         return files
     }
 
-    func airDrop(_ providers: [NSItemProvider]) -> Bool {
+    func airDrop(_ providers: [NSItemProvider]) -> Bool { Self.load(providers, then: Self.share) }
+
+    /// Returns false if there are no files.
+    static func load(_ providers: [NSItemProvider], then use: @escaping ([URL]) -> Void) -> Bool {
         let providers = providers.filter { $0.hasItemConformingToTypeIdentifier(UTType.fileURL.identifier) }
         guard !providers.isEmpty else { return false }
         var urls: [URL] = []
@@ -52,7 +62,7 @@ final class DropService: ObservableObject {
                 }
             }
         }
-        group.notify(queue: .main) { Self.share(urls) }
+        group.notify(queue: .main) { use(urls) }
         return true
     }
 

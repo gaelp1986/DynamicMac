@@ -81,6 +81,10 @@ struct SettingsView: View {
                     Text("AirDrop")
                     Text("Drag files onto the notch to send them")
                 }
+                Toggle(isOn: $prefs.shelf) {
+                    Text("Shelf")
+                    Text("Drag files onto the notch to keep them there, and drag them out later. The originals stay where they are")
+                }
                 Toggle(isOn: $prefs.airPods) {
                     Text("AirPods and headphones")
                     Text("Shows the name and battery when Bluetooth headphones connect")

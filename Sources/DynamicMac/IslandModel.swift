@@ -9,7 +9,7 @@ final class IslandModel: ObservableObject {
     @Published var notchSize = CGSize(width: 185, height: 32)
     /// Briefly true after the charger is connected or removed.
     @Published private(set) var showsPowerChange = false
-    /// Files are being dragged over the island, so it shows the AirDrop zone.
+    /// Files are being dragged over the island, so it shows the drop zones.
     @Published private(set) var dropping = false
 
     let music = MusicService()
@@ -18,6 +18,7 @@ final class IslandModel: ObservableObject {
     let calendar = CalendarService()
     let claude = ClaudeService()
     let drop = DropService()
+    let shelf = ShelfService()
     let weather = WeatherService()
     let prefs = Preferences.shared
     let lyrics = LyricsService()
@@ -30,7 +31,7 @@ final class IslandModel: ObservableObject {
     private var heldOpenUntil = Date.distantPast
     private var subscriptions: Set<AnyCancellable> = []
 
-    /// DYNAMICMAC_DEMO=expanded|compact|drop|lyrics|airpods|level shows sample content, for working on the UI.
+    /// DYNAMICMAC_DEMO=expanded|compact|drop|lyrics|airpods|level|shelf shows sample content, for working on the UI.
     private let demo = ProcessInfo.processInfo.environment["DYNAMICMAC_DEMO"]
 
     init() {
@@ -52,6 +53,7 @@ final class IslandModel: ObservableObject {
             .sink { [weak self] in self?.objectWillChange.send() }
             .store(in: &subscriptions)
         audioDevice.objectWillChange.sink { [weak self] in self?.objectWillChange.send() }.store(in: &subscriptions)
+        shelf.objectWillChange.sink { [weak self] in self?.objectWillChange.send() }.store(in: &subscriptions)
         levels.objectWillChange.sink { [weak self] in self?.objectWillChange.send() }.store(in: &subscriptions)
 
         if let demo {
@@ -60,9 +62,10 @@ final class IslandModel: ObservableObject {
             claude.showDemo()
             weather.showDemo()
             if demo == "lyrics", let track = music.track { lyrics.showDemo(for: track) }
-            if demo == "expanded" || demo == "drop" || demo == "lyrics" { holdOpen(for: .infinity) }
+            if demo == "expanded" || demo == "drop" || demo == "lyrics" || demo == "shelf" { holdOpen(for: .infinity) }
             if demo == "drop" { setDropping(true) }
             if demo == "airpods" { audioDevice.showDemo() }
+            if demo == "shelf" { shelf.add(["/System/Applications/Music.app", "/System/Applications/Notes.app", "/etc/hosts"].map(URL.init(fileURLWithPath:))) }
             if demo == "level" { levels.showDemo() }
         } else {
             // The hook runs whatever the island shows, so keep its script in step with this version.
@@ -95,17 +98,21 @@ final class IslandModel: ObservableObject {
             .store(in: &subscriptions)
         prefs.$levels.removeDuplicates().sink { [weak self] in self?.levels.setEnabled($0) }
             .store(in: &subscriptions)
-        prefs.$airDrop.removeDuplicates().sink { [weak self] in if !$0 { self?.setDropping(false) } }
+        prefs.$airDrop.combineLatest(prefs.$shelf).map { $0 || $1 }.removeDuplicates()
+            .sink { [weak self] in if !$0 { self?.setDropping(false) } }
+            .store(in: &subscriptions)
+        prefs.$shelf.removeDuplicates().sink { [weak self] in if !$0 { self?.shelf.clear() } }
             .store(in: &subscriptions)
     }
 
     /// The open island's rows, top to bottom, under the header.
-    enum Row: Hashable { case music, claude, calendar, timer }
+    enum Row: Hashable { case music, claude, shelf, calendar, timer }
 
     var rows: [Row] {
         var rows: [Row] = []
         if prefs.showMusic { rows.append(.music) }
         if prefs.showClaude, claude.shown != nil { rows.append(.claude) }
+        if prefs.shelf, !shelf.items.isEmpty { rows.append(.shelf) }
         if prefs.showCalendar { rows.append(.calendar) }
         if prefs.showTimer { rows.append(.timer) }
         return rows
@@ -115,6 +122,7 @@ final class IslandModel: ObservableObject {
         switch row {
         case .music: 76
         case .claude, .calendar: 32
+        case .shelf: 54
         case .timer: 30
         }
     }
@@ -131,10 +139,10 @@ final class IslandModel: ObservableObject {
 
     /// The tallest the island can be, with every row showing. The window must have room for it.
     static func tallestHeight(notchHeight: CGFloat) -> CGFloat {
-        expandedHeight([.music, .claude, .calendar, .timer], notchHeight: notchHeight)
+        expandedHeight([.music, .claude, .shelf, .calendar, .timer], notchHeight: notchHeight)
     }
 
-    /// The AirDrop zone needs this much below the header whatever rows are hidden, or its icon and text are cut off.
+    /// The drop zones need this much below the header whatever rows are hidden, or their icons and text are cut off.
     static let dropZoneHeight: CGFloat = 120
 
     /// Calendar sits below the timer, which the user just set on purpose, and above music,
@@ -173,11 +181,14 @@ final class IslandModel: ObservableObject {
         return CGSize(width: notchSize.width + wing * 2, height: notchSize.height + below)
     }
 
+    var acceptsDrops: Bool { prefs.airDrop || prefs.shelf }
+
     var isHeldOpen: Bool { Date() < heldOpenUntil || music.scrub != nil }
 
     func setExpanded(_ value: Bool) {
         if value {
             music.refreshIfStale()
+            shelf.dropMissing()
             if demo == nil, prefs.showCalendar { calendar.recheckAccess() }
             if demo == nil { weather.refreshIfStale() }
         }

@@ -13,6 +13,7 @@ final class Preferences: ObservableObject {
     @Published var showBattery: Bool { didSet { save(showBattery, "showBattery") } }
     @Published var showClaude: Bool { didSet { save(showClaude, "showClaude") } }
     @Published var airDrop: Bool { didSet { save(airDrop, "airDrop") } }
+    @Published var shelf: Bool { didSet { save(shelf, "shelf") } }
     @Published var airPods: Bool { didSet { save(airPods, "airPods") } }
 
     /// Volume and brightness in the island. Off by default: replacing macOS's pop-up needs Accessibility access.
@@ -64,6 +65,7 @@ final class Preferences: ObservableObject {
         showBattery = bool("showBattery", true)
         showClaude = bool("showClaude", true)
         airDrop = bool("airDrop", true)
+        shelf = bool("shelf", true)
         airPods = bool("airPods", true)
         levels = bool("levels", false)
         lyrics = bool("lyrics", false)

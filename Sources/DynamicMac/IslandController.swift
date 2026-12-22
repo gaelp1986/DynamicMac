@@ -106,7 +106,7 @@ final class IslandController {
 
     private func mouseEvent(_ event: NSEvent) {
         switch event.type {
-        case .leftMouseDown: if Preferences.shared.airDrop { model.drop.mouseDown() }
+        case .leftMouseDown: if model.acceptsDrops { model.drop.mouseDown() }
         case .leftMouseUp: dragEnded()
         case .leftMouseDragged: dragMoved()
         default: break
@@ -114,9 +114,9 @@ final class IslandController {
         pointerMoved()
     }
 
-    /// Files dragged to the notch open the AirDrop zone. The panel must take mouse events to receive the drop.
+    /// Files dragged to the notch open the drop zones. The panel must take mouse events to receive the drop.
     private func dragMoved() {
-        guard Preferences.shared.airDrop, !model.dropping, model.music.scrub == nil else { return }
+        guard model.acceptsDrops, !model.dropping, !model.shelf.isDragging, model.music.scrub == nil else { return }
         let p = NSEvent.mouseLocation
         // Same cheap exit as hovering: the pasteboard is only looked at near the notch,
         // or anywhere over the island once it is open, since it has no other drop target.

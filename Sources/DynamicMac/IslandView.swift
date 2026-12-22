@@ -95,7 +95,10 @@ struct IslandView: View {
                              glass: model.prefs.islandStyle == "glass", transparency: model.prefs.glassTransparency)
             ZStack(alignment: .top) {
                 if model.expanded {
-                    Group { if model.dropping { DropContent(drop: model.drop, notchHeight: model.notchSize.height) } else { expandedContent } }
+                    Group { if model.dropping { 
+                        DropContent(drop: model.drop, shelf: model.shelf, showsAirDrop: model.prefs.airDrop, showsShelf: model.prefs.shelf,
+                                    notchHeight: model.notchSize.height)
+                        } else { expandedContent } }
                         .frame(width: size.width, height: size.height)
                         .transition(.asymmetric(
                             insertion: .opacity.combined(with: .scale(scale: 0.85, anchor: .top)),
@@ -198,6 +201,7 @@ struct IslandView: View {
         switch row {
         case .music: musicRow
         case .claude: ClaudeRow(claude: claude)
+        case .shelf: ShelfRow(shelf: model.shelf)
         case .calendar: CalendarRow(calendar: calendar)
         case .timer: timerRow
         }

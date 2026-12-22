@@ -16,11 +16,13 @@ For people who don't want to pay for [Canopy](https://getcanopy.pro/) :)
 - **Battery:** percentage, plus an alert when you connect or disconnect the charger
 - **Calendar:** your next event with its time and a Join button for Zoom, Meet, Teams and FaceTime links, plus "in 5m" beside the notch shortly before it starts
 - **AirDrop:** drag files onto the notch and drop them to open the AirDrop picker
+- **Shelf:** drop files on the notch to keep them there, then drag them out later, one by one or all at once. It only remembers where the files are, so the originals stay put, dragging out makes a copy, and quitting empties it
+- **Volume and brightness (off by default):** a bar in the notch instead of the macOS pop-up. This needs Accessibility access to take over those keys. DynamicMac asks macOS only for that kind of key event, so it never sees what you type. Without the access, volume still shows, next to macOS's own pop-up. Brightness uses a private macOS call, so an update could break it
 - **Weather (off by default):** the sky and temperature next to the date in the open island, with the day's high and low on hover. When you turn it on, macOS asks for location access; DynamicMac rounds your location to about 10 km (one decimal of latitude and longitude) and sends only that to [Open-Meteo](https://open-meteo.com/), a free service with no account, about every 30 minutes while the Mac is awake. Nothing else is sent and the location is never saved
 - **AirPods and headphones:** when Bluetooth headphones connect and become the sound output, the notch shows their icon, name and battery (each bud and the case for AirPods) for a few seconds, and "Disconnected" when they go. No Bluetooth permission needed
 - **Claude Code:** while Claude Code works, the elapsed time beside the notch, plus the project, the tool it is running and a live token count in the open island. A hand shows when it needs your OK, and a check when it is done
 - **Lock screen (off by default):** the player, weather, battery and headphones on the lock screen. With full-screen album art on, the cover fills the screen with a glass clock, and the lyrics light up word by word (most songs only have timings per line, so the words in between are estimated). With lyrics off, the cover fills the whole screen, and is see-through around the login area. The password field always shows, and typing always goes to macOS. This uses private macOS calls, so an update could break it
-- **Equalizer (off by default):** five bands for each app, or one setting for all the others. macOS asks for System Audio Recording, which it needs to change an app's sound; nothing is recorded or sent. Needs macOS 14.2
+- **Equalizer (off by default):** five bands for each app, or one setting for all the others, with presets such as Bass Boost, Vocal and Night. Headphones can have their own settings. macOS asks for System Audio Recording, which it needs to change an app's sound; nothing is recorded or sent. Needs macOS 14.2
 - **Black or Liquid Glass:** the island can be black or Liquid Glass, open or closed. A slider runs from frosted, through clear glass, to see-through, where the screen behind stays readable with only a light tint. With nothing to show, the island stays hidden behind the notch
 
 Focus modes are not shown: macOS gives other apps no public way to tell which Focus is on.
@@ -37,16 +39,17 @@ For everyday use, run `./build.sh --install` instead. It copies the app to `/App
 
 Hover over the notch to open it. The notch icon in the menu bar has Settings (⌘,) and Quit. In Settings you can:
 
-- show or hide music and videos, the calendar, the timer, the battery, Claude Code, AirDrop and the headphones popup
+- show or hide music and videos, the calendar, the timer, the battery, Claude Code, AirDrop, the shelf and the headphones popup
 - turn on lyrics and weather (both off at first, since they ask a web service) and pick Celsius or Fahrenheit
 - pick a black or Liquid Glass island, and set how clear the glass is
 - show the player on the lock screen, with or without full-screen album art
-- turn on the equalizer and tune each app
+- turn on the equalizer and tune each app, or pick a preset
+- show volume and brightness in the notch
 - turn haptics and swipe to skip on or off
 - pick the display: the one with the notch, or the one with the menu bar
 - turn on Launch at Login, and add or remove the Claude Code hook
 
-Changes apply at once. Hiding a part also stops the work behind it: with Music off the Now Playing helper isn't running, with Calendar off nothing is read, and with Claude Code off its sessions aren't followed. The only permission asked for at first launch is calendar access; if you decline, the island links to the right pane in System Settings. Location access is asked for only if you turn on weather, and System Audio Recording only if you use the equalizer.
+Changes apply at once. Hiding a part also stops the work behind it: with Music off the Now Playing helper isn't running, with Calendar off nothing is read, and with Claude Code off its sessions aren't followed. The only permission asked for at first launch is calendar access; if you decline, the island links to the right pane in System Settings. Location access is asked for only if you turn on weather, System Audio Recording only if you use the equalizer, and Accessibility only if you show volume and brightness.
 
 ### How Now Playing works
 
@@ -63,7 +66,9 @@ Everything is in `Sources/DynamicMac`:
 - `IslandController.swift`: window position, hover, click-through
 - `IslandModel.swift`: what is showing (following the settings), sizes and animations
 - `IslandView.swift`: all the UI, including the black or glass background. Glass is drawn only while the island shows something
-- `DropViews.swift`: the AirDrop drop zone
+- `DropViews.swift`: the AirDrop and shelf drop zones
+- `ShelfService.swift`, `ShelfViews.swift`: the shelf
+- `LevelService.swift`, `LevelViews.swift`: volume and brightness, and the keys for them
 - `Cover.swift`: cover art and its colors
 - `LyricsService.swift`, `LRC.swift` and `LyricsView.swift`: synced lyrics. The service asks LRCLIB over https with no cookies or cache, caps the answer's size and keeps results in memory; it sets one timer for the next line and stops while the island is closed
 - `SwipeToSkip.swift`: tells sideways trackpad swipes from scrolling, one skip per swipe
@@ -72,7 +77,7 @@ Everything is in `Sources/DynamicMac`:
 - `WeatherService.swift`, `WeatherViews.swift`: the opt-in weather: one rough location fix and one Open-Meteo request every 30 minutes, on a timer with minutes of slack, skipped while the Mac or its displays sleep
 - `AudioDeviceService.swift`, `AudioDeviceViews.swift`: the headphones popup. CoreAudio says when the output changes, and battery levels come from the same power-source list as the Mac's battery, so neither needs a permission
 - `MusicService`, `CountdownService`, `BatteryService`, `CalendarService`, `AudioDeviceService`: data sources. None of them poll: they wait for system notifications, and the calendar sets one timer for the next start or end
-- `DropService.swift`: spots file drags near the notch and hands dropped files to AirDrop
+- `DropService.swift`: spots file drags near the notch and hands dropped files to AirDrop or the shelf
 - `ClaudeService.swift`, `ClaudeViews.swift` and `Helper/claude-hook.sh`: the Claude Code activity
 - `NowPlayingHelper.swift` and `Helper/NowPlaying.m`: the Now Playing helper
 - `LockScreenController.swift`, `LockScreenViews.swift`: the lock screen. The windows exist only while the screen is locked and lit
