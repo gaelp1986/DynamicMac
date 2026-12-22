@@ -29,6 +29,11 @@ final class Preferences: ObservableObject {
     @Published var haptics: Bool { didSet { save(haptics, "haptics") } }
     @Published var swipeToSkip: Bool { didSet { save(swipeToSkip, "swipeToSkip") } }
 
+    /// Key code and modifiers by action. None are set at first: a shortcut takes its keys from every other app.
+    @Published var shortcuts: [String: [Int]] { didSet { save(shortcuts, "shortcuts") } }
+    /// How long the timer shortcut's timer runs.
+    @Published var shortcutMinutes: Int { didSet { save(shortcutMinutes, "shortcutMinutes") } }
+
     // Where the island sits.
     /// "notch" (the built-in display with a notch, else the main one), "main" (the display with the menu bar).
     @Published var display: String { didSet { save(display, "display") } }
@@ -73,6 +78,9 @@ final class Preferences: ObservableObject {
         temperatureUnit = string("temperatureUnit", Locale.current.measurementSystem == .us ? "F" : "C")
         haptics = bool("haptics", true)
         swipeToSkip = bool("swipeToSkip", true)
+        shortcuts = ShortcutAction.sanitized(defaults.dictionary(forKey: "shortcuts"))
+        let minutes = defaults.integer(forKey: "shortcutMinutes")
+        shortcutMinutes = CountdownService.presets.contains(minutes) ? minutes : 25
         display = string("display", "notch")
         islandStyle = string("islandStyle", "black")
         lockScreen = bool("lockScreen", false)

@@ -96,6 +96,8 @@ final class IslandModel: ObservableObject {
                                   prefs.$equalizerPerOutput.removeDuplicates(), prefs.$equalizerHeadphoneGains.removeDuplicates())
             .sink { EqualizerService.shared.update(enabled: $0, gains: $1, headphones: $2 ? $3 : nil) }
             .store(in: &subscriptions)
+        ShortcutService.shared.onPress = { [weak self] in self?.perform($0) }
+        prefs.$shortcuts.removeDuplicates().sink { ShortcutService.shared.update($0) }.store(in: &subscriptions)
         prefs.$levels.removeDuplicates().sink { [weak self] in self?.levels.setEnabled($0) }
             .store(in: &subscriptions)
         prefs.$airDrop.combineLatest(prefs.$shelf).map { $0 || $1 }.removeDuplicates()
@@ -103,6 +105,26 @@ final class IslandModel: ObservableObject {
             .store(in: &subscriptions)
         prefs.$shelf.removeDuplicates().sink { [weak self] in if !$0 { self?.shelf.clear() } }
             .store(in: &subscriptions)
+    }
+
+    func perform(_ action: ShortcutAction) {
+        switch action {
+        case .island:
+            if expanded {
+                heldOpenUntil = .distantPast
+                setExpanded(false)
+            } else {
+                holdOpen(for: 8) // It closes by itself, since the pointer isn't there to leave it.
+            }
+        // Hidden parts are switched off, so their shortcuts do nothing.
+        case .playPause: if prefs.showMusic { music.playPause() }
+        case .next: if prefs.showMusic { music.next() }
+        case .previous: if prefs.showMusic { music.previous() }
+        case .timer:
+            guard prefs.showTimer else { return }
+            Haptics.tap()
+            if countdown.isActive { countdown.togglePause() } else { countdown.start(seconds: Double(prefs.shortcutMinutes) * 60) }
+        }
     }
 
     /// The open island's rows, top to bottom, under the header.

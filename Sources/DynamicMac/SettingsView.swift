@@ -14,6 +14,47 @@ final class SettingsModel: ObservableObject {
     @Published var equalizerHeadphones = EqualizerService.isUsingHeadphones()
     @Published private(set) var equalizerApps: [(id: String, name: String)] = []
 
+    /// The action whose new keys are being pressed.
+    @Published private(set) var recording: ShortcutAction?
+    @Published private(set) var recordingHint: String?
+    private var keyMonitor: Any?
+
+    func record(_ action: ShortcutAction) {
+        let again = recording == action
+        stopRecording()
+        if again { return } // A second click cancels.
+        recording = action
+        ShortcutService.shared.isPaused = true
+        // Only sees keys pressed in this window.
+        keyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
+            guard let self, let action = self.recording else { return event }
+            self.recorded(event.keyCode, event.modifierFlags, for: action)
+            return nil
+        }
+    }
+
+    func recorded(_ keyCode: UInt16, _ flags: NSEvent.ModifierFlags, for action: ShortcutAction) {
+        let bare = flags.isDisjoint(with: Shortcut.usable)
+        if bare, keyCode == 53 { return stopRecording() } // Escape
+        guard let shortcut = Shortcut(keyCode: Int(keyCode), modifiers: flags) else {
+            recordingHint = "Include ⌘ or ⌃, so the key still works for typing"
+            return
+        }
+        // The same keys can't do two things, so the last one set wins.
+        var all = Preferences.shared.shortcuts.filter { $0.value != shortcut.saved }
+        all[action.rawValue] = shortcut.saved
+        Preferences.shared.shortcuts = all
+        stopRecording()
+    }
+
+    func stopRecording() {
+        if let keyMonitor { NSEvent.removeMonitor(keyMonitor) }
+        keyMonitor = nil
+        if recording != nil { recording = nil }
+        if recordingHint != nil { recordingHint = nil }
+        ShortcutService.shared.isPaused = false
+    }
+
     /// Both can change elsewhere: Login Items in System Settings, or someone editing ~/.claude/settings.json.
     func refresh() {
         let status = SMAppService.mainApp.status
@@ -148,6 +189,8 @@ struct SettingsView: View {
 
             EqualizerSection(prefs: prefs, model: model, service: .shared)
 
+            ShortcutSection(prefs: prefs, model: model, service: .shared)
+
             Section("Feel") {
                 Toggle("Haptics", isOn: $prefs.haptics)
                 Toggle(isOn: $prefs.swipeToSkip) {
@@ -197,6 +240,58 @@ struct SettingsView: View {
         }
         .formStyle(.grouped)
         .frame(minWidth: 440, idealWidth: 460, minHeight: 360, idealHeight: 640)
+    }
+}
+
+private struct ShortcutSection: View {
+    @ObservedObject var prefs: Preferences
+    @ObservedObject var model: SettingsModel
+    @ObservedObject var service: ShortcutService
+
+    var body: some View {
+        Section {
+            ForEach(ShortcutAction.allCases, id: \.self) { action in
+                let shortcut = prefs.shortcuts[action.rawValue].flatMap(Shortcut.init(saved:))
+                let recording = model.recording == action
+                LabeledContent {
+                    HStack(spacing: 6) {
+                        Button(recording ? "Press keys…" : shortcut?.label ?? "Set…") { model.record(action) }
+                            .accessibilityLabel("\(action.title): \(shortcut?.label ?? "not set")")
+                        Button {
+                            model.stopRecording()
+                            prefs.shortcuts[action.rawValue] = nil
+                        } label: { Image(systemName: "xmark.circle.fill") }
+                            .buttonStyle(.plain).foregroundStyle(.secondary)
+                            .opacity(shortcut == nil ? 0 : 1).disabled(shortcut == nil)
+                            .accessibilityLabel("Remove the shortcut for \(action.title)")
+                    }
+                } label: {
+                    Text(action.title)
+                    if recording {
+                        Text(model.recordingHint ?? "Esc to cancel")
+                    } else if service.failed.contains(action) {
+                        Text("macOS won't allow these keys. Try others").foregroundStyle(.red)
+                    }
+                }
+            }
+            Picker("Timer length", selection: $prefs.shortcutMinutes) {
+                ForEach(CountdownService.presets, id: \.self) { Text("\($0) min").tag($0) }
+            }
+            if prefs.shortcuts.isEmpty {
+                HStack {
+                    Text("Suggested: ⌃⌥⌘ with I, P, →, ← and T").foregroundStyle(.secondary)
+                    Spacer()
+                    Button("Use these") {
+                        model.stopRecording()
+                        prefs.shortcuts = ShortcutAction.suggested
+                    }
+                }
+            }
+        } header: {
+            Text("Keyboard shortcuts")
+        } footer: {
+            Text("These work in every app. No permission needed.").font(.footnote).foregroundStyle(.secondary)
+        }
     }
 }
 

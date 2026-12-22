@@ -29,8 +29,10 @@ final class SettingsWindow: NSObject, NSWindowDelegate {
     }
 
     func windowDidBecomeKey(_ notification: Notification) { model?.refresh() }
+    func windowDidResignKey(_ notification: Notification) { model?.stopRecording() }
 
     func windowWillClose(_ notification: Notification) {
+        model?.stopRecording()
         // Let AppKit finish closing before the window and its views go.
         DispatchQueue.main.async { [weak self] in
             // Reopened meanwhile: keep it.

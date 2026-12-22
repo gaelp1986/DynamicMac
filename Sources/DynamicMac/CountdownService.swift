@@ -1,6 +1,9 @@
 import AppKit
 
 final class CountdownService: ObservableObject {
+    /// In minutes.
+    static let presets = [1, 5, 15, 25, 60]
+
     @Published private(set) var endDate: Date?
     @Published private(set) var pausedRemaining: TimeInterval?
     @Published private(set) var justFinished = false

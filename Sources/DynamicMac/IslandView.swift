@@ -266,7 +266,7 @@ struct IslandView: View {
                 Text(countdown.justFinished ? "Time's up!" : "Timer")
                     .foregroundStyle(countdown.justFinished ? .orange : .white)
                 Spacer()
-                ForEach([1, 5, 15, 25, 60], id: \.self) { minutes in
+                ForEach(CountdownService.presets, id: \.self) { minutes in
                     Button("\(minutes)m") { countdown.start(seconds: Double(minutes) * 60) }
                 }
             }

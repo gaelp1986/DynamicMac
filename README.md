@@ -12,6 +12,7 @@ For people who don't want to pay for [Canopy](https://getcanopy.pro/) :)
 - **Lyrics (off by default):** the line being sung, in place of the artist in the open island, timed to the song. Turning it on sends the song's title, artist, album and length to [LRCLIB](https://lrclib.net), a free lyrics database, once per song and only while the island is open and the song plays. Ads and live streams are never looked up
 - **Swipe to skip:** a two-finger sideways swipe on the trackpad over the open music row goes to the next or previous track
 - **Haptics:** a light trackpad tap on play, pause, skip, when the timer ends and when the island opens. Both this and swipe to skip can be turned off
+- **Keyboard shortcuts:** open or close the island, play or pause, skip, and start or pause a timer from any app. None are set at first; pick your own in Settings or use the suggested set. They need no permission, and macOS reports only those exact keys
 - **Timer:** presets from 1 to 60 minutes, with the countdown beside the notch
 - **Battery:** percentage, plus an alert when you connect or disconnect the charger
 - **Calendar:** your next event with its time and a Join button for Zoom, Meet, Teams and FaceTime links, plus "in 5m" beside the notch shortly before it starts
@@ -45,6 +46,7 @@ Hover over the notch to open it. The notch icon in the menu bar has Settings (‚å
 - show the player on the lock screen, with or without full-screen album art
 - turn on the equalizer and tune each app, or pick a preset
 - show volume and brightness in the notch
+- set keyboard shortcuts
 - turn haptics and swipe to skip on or off
 - pick the display: the one with the notch, or the one with the menu bar
 - turn on Launch at Login, and add or remove the Claude Code hook
@@ -72,6 +74,7 @@ Everything is in `Sources/DynamicMac`:
 - `Cover.swift`: cover art and its colors
 - `LyricsService.swift`, `LRC.swift` and `LyricsView.swift`: synced lyrics. The service asks LRCLIB over https with no cookies or cache, caps the answer's size and keeps results in memory; it sets one timer for the next line and stops while the island is closed
 - `SwipeToSkip.swift`: tells sideways trackpad swipes from scrolling, one skip per swipe
+- `Shortcuts.swift`: the keyboard shortcuts, registered with macOS so there is no key listening
 - `Haptics.swift`: the trackpad taps, if turned on
 - `CalendarViews.swift`: the calendar row and its closed "in 5m" state
 - `WeatherService.swift`, `WeatherViews.swift`: the opt-in weather: one rough location fix and one Open-Meteo request every 30 minutes, on a timer with minutes of slack, skipped while the Mac or its displays sleep
