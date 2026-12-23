@@ -100,7 +100,7 @@ struct LockBackdropView: View {
     }
 }
 
-/// The date over a large glass clock. Redraws once a minute.
+/// The date over a large glass-style clock. Redraws once a minute.
 struct LockClock: View {
     let height: CGFloat
 
@@ -120,16 +120,16 @@ struct LockClock: View {
         }
     }
 
-    @ViewBuilder private func glass(_ shape: GlyphShape) -> some View {
-        if #available(macOS 26, *) {
-            shape.fill(.white.opacity(0.55)).background(Color.clear.glassEffect(.clear, in: shape))
-        } else {
-            shape.fill(.white.opacity(0.85))
-        }
+    /// Looks like glass, with a lit edge. Real Liquid Glass in the shape of digits took over 50 MB for a moment every minute,
+    /// and shows no difference here, as the cover behind it is already blurred.
+    private func glass(_ shape: GlyphShape) -> some View {
+        shape.fill(.white.opacity(0.55))
+            .overlay(shape.stroke(LinearGradient(colors: [.white.opacity(0.75), .white.opacity(0.15), .white.opacity(0.45)],
+                                                 startPoint: .top, endPoint: .bottom), lineWidth: 1))
     }
 }
 
-/// Text as an outline, so glass can take its shape.
+/// Text as an outline, so it can have a lit edge.
 struct GlyphShape: Shape {
     private let outline: Path
     let bounds: CGRect
